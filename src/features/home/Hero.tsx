@@ -9,6 +9,7 @@ import { loaderIcon, loaderLabel } from "@/lib/format";
 import { useLauncher, useSelectedInstance } from "@/store/LauncherContext";
 import { useUi } from "@/store/UiContext";
 import type { Instance } from "@/types";
+import { instanceContext } from "@/features/instances/instanceActions";
 import s from "./home.module.css";
 
 /** The armed instance, staged on its newest screenshot, else its modpack's cover, else the bundled scene. */
@@ -40,7 +41,7 @@ export function Hero() {
 
 function Stage({ inst }: { inst: Instance }) {
   const navigate = useUi((st) => st.navigate);
-  const running = useLauncher((st) => st.snapshot?.running.includes(inst.id) ?? false);
+  const running = useLauncher((st) => st.busyId !== inst.id && st.isRunning(inst.id));
   const shots = useQuery({ queryKey: ["screenshots", inst.id], queryFn: () => launcher.listScreenshots(inst.id) });
   const newest = shots.data?.[0];
   const shot = useBlobUrl(newest ? `${inst.id}/${newest.file}` : null, () => launcher.screenshot(inst.id, newest!.file));
@@ -54,7 +55,7 @@ function Stage({ inst }: { inst: Instance }) {
   const bg = shot ?? (waiting ? null : (cover ?? hero));
 
   return (
-    <div className={`${s.cell} ${s.stage}`}>
+    <div className={`${s.cell} ${s.stage}`} {...instanceContext(inst)}>
       {bg && <img key={bg} className={s.stageBg} src={bg} alt="" />}
       <div className={s.stageTop}>
         {running && <span className={s.live}>In game</span>}

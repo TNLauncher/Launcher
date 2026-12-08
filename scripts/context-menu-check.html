@@ -1,0 +1,205 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TNLauncher context menu regression</title>
+<div id="root"></div>
+<output id="result">Running</output>
+<script type="module">
+  import { emit } from "/node_modules/@tauri-apps/api/event.js";
+  import { mockIPC, mockWindows } from "/node_modules/@tauri-apps/api/mocks.js";
+
+  const instance = {
+    id: "test", name: "Test instance", version: "1.21", loader: "vanilla",
+    loaderVersion: "", lastPlayed: 0, created: 1, playSeconds: 0, icon: "", group: "", settings: {},
+  };
+  const account = {
+    id: "player", name: "Test player", uuid: "1234567890abcdef1234567890abcdef",
+    provider: "microsoft", providerName: "Microsoft", selected: true,
+  };
+  let clipboard = "";
+  let renamed = "";
+  let running = [];
+  let cancelLaunch;
+  const log = Array.from({ length: 100 }, (_, index) => `Test log line ${index + 1}`);
+  const screenshots = [{ file: "check.png", size: 1, taken: 1 }];
+  const thumbnail = document.createElement("canvas").toDataURL();
+  const thumbnailBytes = Uint8Array.from(atob(thumbnail.split(",")[1]), (value) => value.charCodeAt(0)).buffer;
+  mockIPC((command, args) => {
+    switch (command) {
+      case "get_state": return {
+        settings: { ramMb: 4096, layout: null, afterLaunch: "keep" },
+        account, instances: [instance], modCounts: {}, running, dataDir: "/tmp",
+      };
+      case "list_accounts": return [account];
+      case "launch":
+        running = [args.id];
+        return new Promise((_, reject) => {
+          cancelLaunch = () => {
+            running = [];
+            reject({ kind: "cancelled", message: "Cancelled" });
+          };
+        });
+      case "cancel_launch": cancelLaunch(); return;
+      case "read_game_log": return log.join("\n");
+      case "read_crash_report": return "";
+      case "rename_instance": renamed = args.name; return;
+      case "list_screenshots": return screenshots;
+      case "screenshot_bytes": return thumbnailBytes;
+      case "plugin:clipboard-manager|read_text": return clipboard;
+      case "plugin:clipboard-manager|write_text": clipboard = args.text; return;
+      default: return [];
+    }
+  }, { shouldMockEvents: true });
+  mockWindows("main");
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__.convertFileSrc = (path) => path;
+
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const wait = async (find) => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const match = find();
+      if (match) return match;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`Timed out: ${find}`);
+  };
+  const pause = () => new Promise(requestAnimationFrame);
+  const menu = () => document.querySelector('[role="menu"]');
+  const item = (name) => [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])]
+    .find((el) => el.lastElementChild.textContent === name);
+  const rightClick = (target, x = 25, y = 25) =>
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }));
+  const key = (name, shiftKey = false) =>
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
+  const button = (text) => [...document.querySelectorAll("button")].find((el) => el.textContent === text);
+
+  const result = document.querySelector("#result");
+  try {
+    await import("/src/main.tsx");
+    const { useLauncher } = await import("/src/store/LauncherContext.tsx");
+    const { useUi } = await import("/src/store/UiContext.tsx");
+    useUi.getState().navigate("instances");
+    const name = await wait(() => button(instance.name));
+    await wait(() => document.hasFocus());
+    await pause();
+    await pause();
+
+    assert(!rightClick(document.querySelector("main")), "Background should suppress the WebView menu");
+    await pause();
+    assert(!menu(), "Background should have no launcher menu");
+
+    rightClick(name, innerWidth - 1, innerHeight - 1);
+    const list = await wait(menu);
+    assert(list.getAttribute("aria-label") === "Test instance actions", "Right-click should target the instance");
+    const bounds = list.getBoundingClientRect();
+    assert(bounds.right <= innerWidth && bounds.bottom <= innerHeight, "Menu should fit at the bottom right corner");
+    assert(item("Launch") && item("Delete…"), "Instance should expose gameplay and management");
+    key("Escape");
+    await wait(() => !menu());
+
+    name.focus();
+    key("F10", true);
+    await wait(menu);
+    key("Escape");
+    await wait(() => !menu());
+    assert(document.activeElement === name, "Escape should return focus to the keyboard trigger");
+
+    rightClick(name);
+    (await wait(() => item("Launch"))).click();
+    await wait(() => cancelLaunch && useLauncher.getState().busyId === instance.id);
+    await useLauncher.getState().refresh();
+    rightClick(name);
+    const cancel = await wait(() => item("Cancel launch"));
+    assert(!item("Stop game"), "A backend reservation must not hide the cancel action");
+    cancel.click();
+    await wait(() => !useLauncher.getState().busyId && !useLauncher.getState().snapshot.running.length);
+
+    rightClick(name);
+    (await wait(() => item("Rename"))).click();
+    const field = await wait(() => document.querySelector('input[aria-label="Instance name"]'));
+    field.select();
+    rightClick(field);
+    assert((await wait(menu)).getAttribute("aria-label") === "Text editing", "Text commands should take priority over instance commands");
+    assert(!item("Delete…"), "Editing should not offer destructive instance commands");
+    key("Escape");
+    await wait(() => !menu());
+    key("F10", true);
+    const textMenu = await wait(menu);
+    assert(document.activeElement === field && field.getAttribute("aria-controls") === textMenu.id, "The focused field should own the menu relationship");
+    await wait(() => field.getAttribute("aria-activedescendant") === item("Cut").id);
+    key("ArrowDown");
+    await wait(() => field.getAttribute("aria-activedescendant") === item("Copy").id);
+    key("Enter");
+    await wait(() => clipboard === instance.name);
+    assert(!field.hasAttribute("aria-activedescendant") && !field.hasAttribute("aria-controls"), "Closing should remove the popup relationship");
+    clipboard = "A".repeat(60);
+    rightClick(field);
+    (await wait(() => item("Paste"))).click();
+    await wait(() => field.value === "A".repeat(48));
+    key("Enter");
+    await wait(() => renamed === "A".repeat(48));
+
+    rightClick(await wait(() => button(instance.name)));
+    (await wait(() => item("Screenshots"))).click();
+    const shot = await wait(() => document.querySelector('button[title^="check.png"]'));
+    shot.scrollIntoView({ block: "nearest", behavior: "instant" });
+    await pause();
+    await pause();
+    const shotRect = shot.getBoundingClientRect();
+    rightClick(shot, shotRect.left + 5, shotRect.top + 5);
+    (await wait(() => item("View"))).click();
+    const viewer = await wait(() => document.querySelector('dialog[open][aria-label="Screenshot viewer"]'));
+    const close = viewer.querySelector('button[aria-label="Close"]');
+    close.focus();
+    key("F10", true);
+    assert(viewer.contains(await wait(menu)), "Context menu should render above the viewer inside its dialog");
+    assert(item("Next").getAttribute("aria-disabled") === "true", "Single screenshot should disable navigation");
+    key("Escape");
+    await wait(() => !menu());
+    assert(viewer.open && document.activeElement === close, "Escape should close the menu and restore focus without closing the viewer");
+    close.click();
+    await wait(() => !viewer.open);
+
+    const logsTab = await wait(() => [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes("Logs")));
+    logsTab.click();
+    const lines = await wait(() => document.querySelector('[role="log"]'));
+    lines.scrollIntoView({ block: "center", behavior: "instant" });
+    await wait(() => {
+      if (lines.scrollTop > 0 && lines.scrollHeight - lines.clientHeight - lines.scrollTop < 2) return true;
+      lines.scrollTop = lines.scrollHeight;
+      return false;
+    });
+    await pause();
+    await pause();
+    const lastLine = lines.lastElementChild;
+    const previousOffset = lines.scrollTop;
+    const lineRect = lastLine.getBoundingClientRect();
+    rightClick(lastLine, lineRect.left + 5, lineRect.top + 5);
+    const copyLine = await wait(() => item("Copy line"));
+    await emit("game-log", { id: instance.id, line: "A new live line", err: false });
+    await pause();
+    await pause();
+    assert(copyLine.isConnected && lines.scrollTop === previousOffset, "Live output must not move the log or dismiss the menu");
+    copyLine.click();
+    await wait(() => clipboard === log.at(-1));
+    await wait(() => lines.lastElementChild?.textContent.includes("A new live line"));
+
+    useUi.getState().navigate("profiles");
+    const copyUuid = await wait(() => document.querySelector('button[aria-label="Copy UUID"]'));
+    copyUuid.click();
+    await wait(() => clipboard === "12345678-90ab-cdef-1234-567890abcdef");
+    const dashedUuid = clipboard;
+    clipboard = "";
+    const profile = await wait(() => [...document.querySelectorAll("button[aria-pressed]")].find((el) => el.textContent.includes(account.name)));
+    profile.scrollIntoView({ block: "nearest", behavior: "instant" });
+    await pause();
+    await pause();
+    const profileRect = profile.getBoundingClientRect();
+    rightClick(profile, profileRect.left + 5, profileRect.top + 5);
+    (await wait(() => item("Copy UUID"))).click();
+    await wait(() => clipboard === dashedUuid);
+    result.textContent = "PASS";
+  } catch (error) {
+    result.textContent = `FAIL: ${error.message}`;
+    throw error;
+  }
+</script>

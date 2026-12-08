@@ -36,6 +36,8 @@
 .list li[data-active] .hint { color: rgb(255 255 255 / 0.72); }
 /* Action menu (Menu.tsx): anchored to the trigger's right edge. */
 .menu { transform-origin: top right; }
+.context { inset: 0 auto auto 0; min-width: min(200px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); outline: none; }
+.context li span { overflow: hidden; text-overflow: ellipsis; }
 .menu.up { transform-origin: bottom right; }
 .menu li :global(.icon) { font-size: 16px; color: var(--muted); }
 .menu li[data-active] :global(.icon) { color: #fff; }

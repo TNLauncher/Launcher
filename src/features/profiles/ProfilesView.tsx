@@ -1,3 +1,5 @@
+import { contextActions } from "@/components/ui/ContextMenu";
+import { copyText, writeClipboard } from "@/lib/clipboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { View } from "@/components/layout/View";
@@ -100,7 +102,7 @@ function useCopy(): [boolean, (text: string) => void] {
     const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
   }, [copied]);
-  return [copied, (text) => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})];
+  return [copied, (text) => void writeClipboard(text).then(() => setCopied(true), () => {})];
 }
 
 /** Skin pixel size: whole screen pixels per texel keep the edges crisp; the model takes about half the stage. */
@@ -143,9 +145,11 @@ function Stage({ account }: { account: Account | null }) {
   );
 }
 
+const formatUuid = (uuid: string) => uuid.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+
 function Uuid({ uuid }: { uuid: string }) {
   const [copied, copy] = useCopy();
-  const dashed = uuid.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  const dashed = formatUuid(uuid);
   return (
     <div className={s.uuid}>
       <span className={cx("mono", "selectable")}>{dashed}</span>
@@ -164,9 +168,17 @@ function ProfileRow(p: { account: Account; selected: boolean; onUse(): void; onR
   // Plugin accounts edit through their provider's own sign-in form; Microsoft names live with Microsoft.
   const plugin = usePlugins().data?.find((x) => x.id === account.provider && x.enabled && x.account);
   const [editing, setEditing] = useState(false);
+  const management = [
+    ...(plugin ? [{ icon: "edit", label: "Edit", onSelect: () => setEditing(true) }] : []),
+    { icon: "delete", label: "Remove…", danger: true, divide: true, onSelect: p.onRemove },
+  ];
   return (
     <li>
-      <div className={s.row}>
+      <div className={s.row} {...contextActions(`${account.name} actions`, [
+        ...(!selected ? [{ icon: "check", label: "Use profile", onSelect: p.onUse }] : []),
+        ...(account.uuid ? [{ icon: "content_copy", label: "Copy UUID", onSelect: () => copyText(formatUuid(account.uuid)) }] : []),
+        ...management,
+      ])}>
         <button type="button" className={cx(s.pick, "sheen")} aria-pressed={selected} onClick={selected ? undefined : p.onUse}>
           <SkinHead skin={skin} name={account.name} size={36} />
           <span className={s.rowText}>
@@ -182,10 +194,7 @@ function ProfileRow(p: { account: Account; selected: boolean; onUse(): void; onR
         <div className={s.rowMenu}>
           <Menu
             label={`${account.name} actions`}
-            items={[
-              ...(plugin ? [{ icon: "edit", label: "Edit", onSelect: () => setEditing(true) }] : []),
-              { icon: "delete", label: "Remove", danger: true, divide: !!plugin, onSelect: p.onRemove },
-            ]}
+            items={management}
           />
         </div>
       </div>

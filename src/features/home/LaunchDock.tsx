@@ -9,6 +9,7 @@ import { usePluginTabs } from "@/hooks/useSource";
 import { openInstanceTab } from "@/store/instanceTab";
 import { useUi } from "@/store/UiContext";
 import { LaunchProgressDialog } from "./LaunchProgressDialog";
+import { instanceContext } from "@/features/instances/instanceActions";
 import s from "./home.module.css";
 
 export function LaunchDock() {
@@ -29,7 +30,7 @@ function DockInstance() {
   const ramGb = +((inst?.settings.ramMb ?? globalRam) / 1024).toFixed(1);
   if (!inst) return <div className={s.dockLeft} />;
   return (
-    <div className={s.dockLeft}>
+    <div className={s.dockLeft} {...instanceContext(inst)}>
       <Select label="Instance" variant="pill" className={s.card} value={inst.id} onChange={select}
         options={instances.map((i) => ({ value: i.id, label: i.name, hint: i.version }))}>
         <span className={s.cardIcon}>{inst.icon ? <img src={inst.icon} alt="" /> : <Icon name={loaderIcon(inst)} />}</span>
@@ -50,7 +51,7 @@ function DockAction() {
   const busyName = useLauncher((st) => (st.busyId ? st.snapshot?.instances.find((i) => i.id === st.busyId)?.name : undefined));
   const error = useLauncher((st) => st.error);
   const clearError = useLauncher((st) => st.clearError);
-  const running = useLauncher((st) => (inst ? st.snapshot?.running.includes(inst.id) ?? false : false));
+  const running = useLauncher((st) => !!inst && st.busyId !== inst.id && st.isRunning(inst.id));
   const loaded = useLauncher((st) => st.snapshot !== null);
   const hasInstances = useLauncher((st) => !!st.snapshot?.instances.length);
   const progress = useProgress();

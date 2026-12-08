@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@/lib/cx";
 import { Icon } from "./Icon";
@@ -8,7 +8,7 @@ import s from "./Select.module.css";
 export interface MenuItem {
   icon: string;
   label: string;
-  onSelect(): void;
+  onSelect(): void | Promise<unknown>;
   danger?: boolean;
   disabled?: boolean;
   /** Draws a divider above this item. */
@@ -50,11 +50,15 @@ export function Menu({ label, items, icon = "more_horiz" }: { label: string; ite
     };
     const close = () => setOpen(false);
     addEventListener("pointerdown", outside, true);
+    addEventListener("contextmenu", close, true);
+    addEventListener("launcher-context-open", close);
     addEventListener("scroll", close, true);
     addEventListener("resize", close);
     addEventListener("blur", close);
     return () => {
       removeEventListener("pointerdown", outside, true);
+      removeEventListener("contextmenu", close, true);
+      removeEventListener("launcher-context-open", close);
       removeEventListener("scroll", close, true);
       removeEventListener("resize", close);
       removeEventListener("blur", close);
@@ -96,35 +100,58 @@ export function Menu({ label, items, icon = "more_horiz" }: { label: string; ite
         onKeyDown={onKeyDown}
       />
       {open && place && createPortal(
-        <ul
-          ref={list}
-          id={id}
-          role="menu"
-          aria-label={label}
-          className={cx(s.list, s.menu, place.up && s.up)}
-          style={place.style}
-          onPointerDown={(e) => e.preventDefault()}
-        >
-          {items.map((it, i) => (
-            <li
-              key={it.label}
-              id={`${id}-${i}`}
-              role="menuitem"
-              aria-disabled={it.disabled || undefined}
-              data-active={i === active || undefined}
-              data-danger={it.danger || undefined}
-              data-divide={it.divide || undefined}
-              onPointerMove={() => !it.disabled && i !== active && setActive(i)}
-              onPointerLeave={() => setActive(-1)}
-              onClick={() => pick(i)}
-            >
-              <Icon name={it.icon} />
-              <span>{it.label}</span>
-            </li>
-          ))}
-        </ul>,
+        <MenuList id={id} label={label} list={list} items={items} active={active} onActive={setActive}
+          onSelect={pick} style={place.style} up={place.up} />,
         document.body,
       )}
     </>
+  );
+}
+
+export function MenuList({ id, label, list, items, active, onActive, onSelect, style, up, context }: {
+  id: string;
+  label: string;
+  list: Ref<HTMLUListElement>;
+  items: MenuItem[];
+  active: number;
+  onActive(index: number): void;
+  onSelect(index: number): void;
+  style?: CSSProperties;
+  up?: boolean;
+  context?: boolean;
+}) {
+  return (
+    <ul
+      ref={list}
+      id={id}
+      role="menu"
+      aria-label={label}
+      aria-activedescendant={context && active >= 0 ? `${id}-${active}` : undefined}
+      tabIndex={context ? -1 : undefined}
+      className={cx(s.list, s.menu, up && s.up, context && s.context)}
+      style={style}
+      onPointerDown={(e) => e.preventDefault()}
+    >
+      {items.map((item, index) => (
+        <li
+          key={item.label}
+          id={`${id}-${index}`}
+          role="menuitem"
+          aria-disabled={item.disabled || undefined}
+          data-active={index === active || undefined}
+          data-danger={item.danger || undefined}
+          data-divide={item.divide || undefined}
+          onPointerMove={() => onActive(item.disabled ? -1 : index)}
+          onPointerLeave={() => onActive(-1)}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (!item.disabled) onSelect(index);
+          }}
+        >
+          <Icon name={item.icon} />
+          <span>{item.label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
