@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { launcher } from "@/api/launcher";
-import { getVersions, type ManifestVersion } from "@/api/mojang";
+import { gameVersionsQuery } from "@/api/mojang";
 import { Banner, Button, Dialog, Icon, Input, Select, Switch, toast } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { usePlugins } from "@/hooks/useSource";
@@ -27,7 +27,7 @@ export function NewInstanceDialog() {
   const navigate = useUi((st) => st.navigate);
   const refresh = useLauncher((st) => st.refresh);
   const select = useLauncher((st) => st.select);
-  const [versions, setVersions] = useState<ManifestVersion[] | null>(null);
+  const manifest = useQuery(gameVersionsQuery);
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
   const [snapshots, setSnapshots] = useState(false);
@@ -37,10 +37,6 @@ export function NewInstanceDialog() {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
 
-  useEffect(() => {
-    getVersions().then(setVersions, (e) => setError(`Could not load versions: ${errorMessage(e)}`));
-  }, []);
-
   const runtimes = (usePlugins().data ?? []).filter((p) => p.enabled && p.runtime);
   const runtime = runtimes.find((p) => `runtime:${p.id}` === choice);
   const loader: Loader = runtime ? "vanilla" : (choice as Loader);
@@ -49,14 +45,14 @@ export function NewInstanceDialog() {
   // The game versions this loader runs; Mojang's manifest stays the source of order and release type.
   const games = useQuery({ queryKey: ["loaderGames", loader], queryFn: () => launcher.loaderGames(loader), enabled: modded });
   const supported = modded ? (games.data ? new Set(games.data) : null) : undefined;
-  const shown = supported === null ? [] : (versions ?? []).filter((v) => (v.type === "release" || (snapshots && v.type === "snapshot")) && (!supported || supported.has(v.id)));
+  const shown = supported === null ? [] : (manifest.data ?? []).filter((v) => (v.type === "release" || (snapshots && v.type === "snapshot")) && (!supported || supported.has(v.id)));
   const chosen = shown.some((v) => v.id === version) ? version : (shown[0]?.id ?? "");
 
   const builds = useQuery({ queryKey: ["loaderBuilds", chosen, loader], queryFn: () => launcher.loaderBuilds(chosen, loader), enabled: modded && !!chosen });
   const recommended = builds.data?.find((b) => b.stable)?.version ?? builds.data?.[0]?.version ?? "";
   const chosenBuild = builds.data?.some((b) => b.version === build) ? build : recommended;
   const fallbackName = modded ? `${chosen} ${loaderName}` : chosen;
-  const versionsLoading = !versions || (modded && games.isPending);
+  const versionsLoading = manifest.isPending || (modded && games.isPending);
 
   const runtimeBuilds = useQuery({ queryKey: ["runtimeVersions", runtime?.id], queryFn: () => launcher.runtimeVersions(runtime!.id), enabled: !!runtime });
   const runtimeBuild = runtimeBuilds.data?.find((b) => b.id === build) ?? runtimeBuilds.data?.find((b) => b.stable) ?? runtimeBuilds.data?.[0];
@@ -194,6 +190,7 @@ export function NewInstanceDialog() {
           )}
         </div>
       </div>
+      {manifest.isError && <Banner message={`Could not load versions: ${errorMessage(manifest.error)}`} onRetry={() => manifest.refetch()} />}
       {games.isError && <Banner message={`Could not load ${loaderName} versions: ${errorMessage(games.error)}`} onRetry={() => games.refetch()} />}
       {runtime && runtimeBuilds.isError && <Banner message={`Could not load ${runtime.name} builds: ${errorMessage(runtimeBuilds.error)}`} onRetry={() => runtimeBuilds.refetch()} />}
       {builds.isError && <Banner message={`Could not load ${loaderName} builds: ${errorMessage(builds.error)}`} onRetry={() => builds.refetch()} />}

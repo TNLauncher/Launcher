@@ -1,7 +1,7 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
-import { getVersions } from "@/api/mojang";
+import { gameVersionsQuery } from "@/api/mojang";
 import { sources, type Hit, type SourceInfo } from "@/api/sources";
 import { View } from "@/components/layout/View";
 import { Banner, Button, Chip, EmptyState, Icon, Pill, PillGroup, SearchInput, Select, Skeleton } from "@/components/ui";
@@ -19,8 +19,6 @@ const PACK_LOADERS = ["fabric", "quilt", "forge", "neoforge"] as const;
 type PackLoader = "" | (typeof PACK_LOADERS)[number];
 const LOADER_PILLS: [PackLoader, string][] = [["", "Any"], ...PACK_LOADERS.map((l): [PackLoader, string] => [l, LOADERS[l]])];
 const PACK_PAGE = 20;
-
-const releases = () => getVersions().then((vs) => vs.filter((v) => v.type === "release").map((v) => v.id));
 
 // The detail page drags in marked + DOMPurify (most of this view's weight): load it when a pack is about to open.
 const loadDetail = () => import("./PackDetail");
@@ -66,7 +64,7 @@ function Catalog({ source }: { source: SourceInfo }) {
   const filters = { query: debounced, gameVersion: gameVersion || undefined, loader: loader || undefined, categories, sort };
   const filtered = !!(debounced || gameVersion || loader || categories.length);
 
-  const gameVersions = useQuery({ queryKey: ["game-versions"], queryFn: releases, staleTime: Infinity });
+  const gameVersions = useQuery({ ...gameVersionsQuery, select: (versions) => versions.filter((v) => v.type === "release").map((v) => v.id) });
   const packs = useInfiniteQuery({
     queryKey: ["packs", source.id, filters],
     queryFn: ({ pageParam }) => sources.search(source.id, { kind: "modpack", ...filters, offset: pageParam, limit: PACK_PAGE }),
