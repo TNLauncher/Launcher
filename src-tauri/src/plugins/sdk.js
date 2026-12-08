@@ -1,6 +1,7 @@
 // TNLauncher plugin runtime: defines `window.tn` in every plugin frame. Types: packages/plugin-api.
 // Talks to the launcher window over postMessage; the launcher checks each request against the manifest.
 (() => {
+  document.addEventListener("contextmenu", (event) => event.preventDefault(), true);
   const pending = new Map();
   let next = 1;
   /** What the plugin registered, by call target. */
