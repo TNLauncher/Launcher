@@ -207,80 +207,42 @@ fn parse_mcmod(text: &str) -> Option<ModMeta> {
     Some(ModMeta { name: first["name"].as_str().map_or_else(|| id.clone(), String::from), version: str_of(&first["version"]), id, ..Default::default() })
 }
 
-/// Tables of a TOML file as `(header, key/value pairs)`, in order. Only what `mods.toml` uses:
-/// `[[array]]` and `[table]` headers, string/bool/number values, `'''` multi-line strings.
-fn toml_tables(text: &str) -> Vec<(String, Vec<(String, String)>)> {
-    let mut tables: Vec<(String, Vec<(String, String)>)> = vec![(String::new(), vec![])];
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') {
-            let name = line.trim_start_matches('[').split(']').next().unwrap_or_default().trim();
-            tables.push((name.to_string(), vec![]));
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else { continue };
-        let value = value.trim();
-        let value = if let Some(q) = ["'''", "\"\"\""].into_iter().find(|q| value.starts_with(q)) {
-            let mut body = value[3..].to_string();
-            while !body.contains(q) {
-                match lines.next() {
-                    Some(l) => body = body + "\n" + l,
-                    None => break,
-                }
-            }
-            body.split(q).next().unwrap_or_default().to_string()
-        } else if let Some(q) = value.chars().next().filter(|c| *c == '"' || *c == '\'') {
-            value[1..].split(q).next().unwrap_or_default().to_string()
-        } else {
-            value.split('#').next().unwrap_or_default().trim().to_string()
-        };
-        if let Some(t) = tables.last_mut() {
-            t.1.push((key.trim().trim_matches('"').to_string(), value));
-        }
-    }
-    tables
-}
-
 fn parse_toml<R: Read + Seek>(text: &str, zip: &mut ZipArchive<R>) -> ModMeta {
-    let tables = toml_tables(text);
-    let get = |kv: &[(String, String)], k: &str| kv.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+    let Ok(tables) = text.parse::<toml::Table>() else {
+        return ModMeta::default();
+    };
     // `${file.jarVersion}` is filled from the manifest at build time; some jars leave it to the loader.
     let jar_version = text_manifest_version(zip);
-    let version_of = |kv: &[(String, String)]| {
-        let v = get(kv, "version").unwrap_or_default();
-        if v.contains("${") { jar_version.clone().unwrap_or_default() } else { v }
+    let version_of = |entry: &toml::Value| {
+        let version = entry.get("version").and_then(toml::Value::as_str).unwrap_or_default();
+        if version.contains("${") { jar_version.clone().unwrap_or_default() } else { version.to_string() }
     };
-    let mods: Vec<&Vec<(String, String)>> = tables.iter().filter(|(n, _)| n == "mods").map(|(_, kv)| kv).collect();
+    let mods = tables.get("mods").and_then(toml::Value::as_array).into_iter().flatten();
     let mut meta = ModMeta::default();
-    for (i, kv) in mods.iter().enumerate() {
-        let Some(id) = get(kv, "modId") else { continue };
+    for (i, entry) in mods.enumerate() {
+        let Some(id) = entry.get("modId").and_then(toml::Value::as_str) else { continue };
         if i == 0 {
-            meta.name = get(kv, "displayName").unwrap_or_else(|| id.clone());
-            meta.version = version_of(kv);
-            meta.id = id;
+            meta.name = entry.get("displayName").and_then(toml::Value::as_str).unwrap_or(id).to_string();
+            meta.version = version_of(entry);
+            meta.id = id.to_string();
         } else {
-            meta.provides.push((id, version_of(kv)));
+            meta.provides.push((id.to_string(), version_of(entry)));
         }
     }
-    for (name, kv) in &tables {
-        if !name.starts_with("dependencies.") {
+    let dependencies = tables.get("dependencies").and_then(toml::Value::as_table);
+    for entry in dependencies.into_iter().flat_map(|d| d.values()).filter_map(toml::Value::as_array).flatten() {
+        let get = |key| entry.get(key).and_then(toml::Value::as_str);
+        let Some(id) = get("modId") else { continue };
+        if get("side").is_some_and(|s| s.eq_ignore_ascii_case("server")) {
             continue;
         }
-        let Some(id) = get(kv, "modId") else { continue };
-        if get(kv, "side").is_some_and(|s| s.eq_ignore_ascii_case("server")) {
-            continue;
-        }
-        let range = get(kv, "versionRange").map_or(Range::Any, |r| if r.trim().is_empty() || r.trim() == "*" { Range::Any } else { Range::Maven(r) });
-        let kind = get(kv, "type").map(|t| t.to_lowercase());
-        let dep = Dep { id, range };
+        let range = get("versionRange").map_or(Range::Any, |r| if r.trim().is_empty() || r.trim() == "*" { Range::Any } else { Range::Maven(r.to_string()) });
+        let kind = get("type").map(str::to_ascii_lowercase);
+        let dep = Dep { id: id.to_string(), range };
         match kind.as_deref() {
             Some("required") => meta.depends.push(dep),
             Some("incompatible") => meta.breaks.push(dep),
-            None if get(kv, "mandatory").as_deref() == Some("true") => meta.depends.push(dep),
+            None if entry.get("mandatory").and_then(toml::Value::as_bool) == Some(true) => meta.depends.push(dep),
             _ => {}
         }
     }
@@ -335,12 +297,12 @@ loaderVersion="[47,)"
 [[mods]]
 modId="walkers"
 version="${file.jarVersion}"
-displayName="Walkers"
+displayName="Walkers \"Deluxe\""
 description='''
 A mod. [not a table]
 version = "nope"
 '''
-[[dependencies.walkers]]
+[[dependencies."walkers"]]
     modId="forge"
     mandatory=true
     versionRange="[47,)"
@@ -362,7 +324,7 @@ version = "nope"
 "#;
         let bytes = jar(&[("META-INF/mods.toml", toml.as_bytes()), ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\nImplementation-Version: 3.1\r\n")]);
         let Scan::Mod(m) = scan(Cursor::new(bytes.clone()), Loader::Forge).unwrap() else { panic!() };
-        assert_eq!((m.id.as_str(), m.name.as_str(), m.version.as_str()), ("walkers", "Walkers", "3.1"));
+        assert_eq!((m.id.as_str(), m.name.as_str(), m.version.as_str()), ("walkers", r#"Walkers "Deluxe""#, "3.1"));
         assert_eq!(m.depends.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["forge", "craftedcore"]);
         assert_eq!(m.breaks[0].id, "optifine");
         assert!(matches!(scan(Cursor::new(bytes), Loader::NeoForge).unwrap(), Scan::Mod(_)), "NeoForge before 1.20.5 reads mods.toml");
