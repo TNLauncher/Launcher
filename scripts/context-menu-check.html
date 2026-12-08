@@ -19,16 +19,21 @@
   let renamed = "";
   let running = [];
   let cancelLaunch;
-  const log = Array.from({ length: 100 }, (_, index) => `Test log line ${index + 1}`);
+  const reads = new Map();
+  const screenshotReads = [];
+  const settings = { ramMb: 4096, layout: null, afterLaunch: "keep", javaPath: "" };
+  const log = Array.from({ length: 450 }, (_, index) => `Test log line ${index + 1}`);
   const screenshots = [{ file: "check.png", size: 1, taken: 1 }];
   const thumbnail = document.createElement("canvas").toDataURL();
   const thumbnailBytes = Uint8Array.from(atob(thumbnail.split(",")[1]), (value) => value.charCodeAt(0)).buffer;
   mockIPC((command, args) => {
     switch (command) {
       case "get_state": return {
-        settings: { ramMb: 4096, layout: null, afterLaunch: "keep" },
-        account, instances: [instance], modCounts: {}, running, dataDir: "/tmp",
+        settings: { ...settings },
+        account, instances: [structuredClone(instance)], modCounts: {}, running, dataDir: "/tmp",
       };
+      case "save_settings": Object.assign(settings, args.settings); return;
+      case "set_instance_settings": instance.settings = args.settings; return;
       case "list_accounts": return [account];
       case "launch":
         running = [args.id];
@@ -39,11 +44,13 @@
           };
         });
       case "cancel_launch": cancelLaunch(); return;
-      case "read_game_log": return log.join("\n");
+      case "read_game_log":
+        reads.set(args.id, (reads.get(args.id) ?? 0) + 1);
+        return log.join("\n");
       case "read_crash_report": return "";
       case "rename_instance": renamed = args.name; return;
       case "list_screenshots": return screenshots;
-      case "screenshot_bytes": return thumbnailBytes;
+      case "screenshot_bytes": screenshotReads.push(!!args.thumbnail); return thumbnailBytes;
       case "plugin:clipboard-manager|read_text": return clipboard;
       case "plugin:clipboard-manager|write_text": clipboard = args.text; return;
       default: return [];
@@ -77,6 +84,8 @@
     await import("/src/main.tsx");
     const { useLauncher } = await import("/src/store/LauncherContext.tsx");
     const { useUi } = await import("/src/store/UiContext.tsx");
+    const { openInstanceTab } = await import("/src/store/instanceTab.ts");
+    const { gameLogs } = await import("/src/store/gameLogs.ts");
     useUi.getState().navigate("instances");
     const name = await wait(() => button(instance.name));
     await wait(() => document.hasFocus());
@@ -142,12 +151,14 @@
     (await wait(() => item("Screenshots"))).click();
     const shot = await wait(() => document.querySelector('button[title^="check.png"]'));
     shot.scrollIntoView({ block: "nearest", behavior: "instant" });
+    await wait(() => screenshotReads.includes(true));
     await pause();
     await pause();
     const shotRect = shot.getBoundingClientRect();
     rightClick(shot, shotRect.left + 5, shotRect.top + 5);
     (await wait(() => item("View"))).click();
     const viewer = await wait(() => document.querySelector('dialog[open][aria-label="Screenshot viewer"]'));
+    await wait(() => screenshotReads.includes(false));
     const close = viewer.querySelector('button[aria-label="Close"]');
     close.focus();
     key("F10", true);
@@ -182,6 +193,41 @@
     copyLine.click();
     await wait(() => clipboard === log.at(-1));
     await wait(() => lines.lastElementChild?.textContent.includes("A new live line"));
+    assert(lines.querySelectorAll("[data-line]").length === 200, "The console should mount only one page");
+    document.querySelector('[aria-label="Older lines"]').click();
+    await wait(() => lines.lastElementChild?.dataset.line === "251");
+    await emit("game-log", { id: instance.id, line: "Another live line", err: false });
+    await pause();
+    await pause();
+    assert(lines.lastElementChild?.dataset.line === "251", "Reading an older page should survive new output");
+    document.querySelector('[aria-label="Latest lines"]').click();
+    await wait(() => lines.lastElementChild?.textContent.includes("Another live line"));
+
+    await useLauncher.getState().refresh();
+    const snapshot = useLauncher.getState().snapshot;
+    let updates = 0;
+    const unsubscribe = useLauncher.subscribe(() => updates++);
+    await useLauncher.getState().refresh();
+    unsubscribe();
+    assert(useLauncher.getState().snapshot === snapshot && updates === 0, "An unchanged snapshot should keep its reference without notifying subscribers");
+
+    useUi.getState().navigate("settings");
+    const input = await wait(() => document.querySelector('input[aria-label="Java path"]'));
+    const edit = (field, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    edit(input, "saved-on-navigation");
+    openInstanceTab(instance.id, "settings");
+    const wrapper = await wait(() => document.querySelector('input[aria-label="Wrapper command"]'));
+    await wait(() => settings.javaPath === "saved-on-navigation");
+    edit(wrapper, "saved-on-tab-switch");
+    openInstanceTab(instance.id, "logs");
+    await wait(() => instance.settings.wrapper === "saved-on-tab-switch");
+    for (let i = 0; i < 7; i++) await gameLogs.load(`fixture-${i}`);
+    await gameLogs.load("fixture-6");
+    await gameLogs.load("fixture-0");
+    assert(reads.get("fixture-6") === 1 && reads.get("fixture-0") === 2, "Old log sessions should be evicted and loaded again on demand");
 
     useUi.getState().navigate("profiles");
     const copyUuid = await wait(() => document.querySelector('button[aria-label="Copy UUID"]'));

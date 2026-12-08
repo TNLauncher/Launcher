@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { launcher } from "@/api/launcher";
@@ -8,7 +9,7 @@ import { gameLogs } from "./gameLogs";
 import { imports, type PackHit, type PendingImport } from "./imports";
 import { sources, type Version } from "@/api/sources";
 import { advance, errorMessage, launchStages, recency, type LaunchProgress } from "@/lib/format";
-import type { ImportProgress, Instance, Settings, Snapshot } from "@/types";
+import type { ImportProgress, Instance, InstanceSettings, Settings, Snapshot } from "@/types";
 
 export type Progress = LaunchProgress;
 
@@ -31,6 +32,7 @@ export interface LauncherState {
   launch(id: string, world?: string): Promise<void>;
   clearError(): void;
   saveSettings(settings: Settings): Promise<void>;
+  saveInstanceSettings(id: string, settings: InstanceSettings): Promise<void>;
   isRunning(id: string): boolean;
   /** Starts a background install (state in `@/store/imports`); a pack already installing is ignored. */
   startImport(source: string, pack: PackHit, version?: Version): void;
@@ -50,6 +52,19 @@ function readSelected(): string {
 }
 
 let frame = 0;
+let refreshRevision = 0;
+let refreshing: Promise<void> | undefined;
+let settingsWrite = Promise.resolve();
+
+function writeSettings(write: () => Promise<void>) {
+  refreshRevision++;
+  const result = settingsWrite.then(write);
+  settingsWrite = result.catch(() => {});
+  return result.catch((error) => {
+    void useLauncher.getState().refresh().catch(() => {});
+    throw error;
+  });
+}
 
 export const useLauncher = create<LauncherState>((set, get) => ({
   snapshot: null,
@@ -59,9 +74,36 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   progress: null,
   error: null,
 
-  refresh: async () => {
-    const snapshot = await launcher.getState();
-    set({ snapshot, initError: null });
+  refresh: () => {
+    refreshRevision++;
+    // A refresh requested during a read needs a fresh snapshot after that read completes.
+    return refreshing ??= Promise.resolve().then(async () => {
+      try {
+        for (;;) {
+          const revision = refreshRevision;
+          await settingsWrite;
+          if (revision !== refreshRevision) continue;
+          try {
+            const next = await launcher.getState();
+            if (revision !== refreshRevision) continue;
+            const previous = get().snapshot;
+            if (previous) {
+              const byId = new Map(previous.instances.map((instance) => [instance.id, instance]));
+              next.instances = next.instances.map((instance) => replaceEqualDeep(byId.get(instance.id), instance));
+            }
+            gameLogs.retain(new Set(next.instances.map((instance) => instance.id)));
+            const snapshot = replaceEqualDeep(previous, next);
+            if (snapshot !== previous || get().initError !== null) set({ snapshot, initError: null });
+          } catch (error) {
+            if (revision !== refreshRevision) continue;
+            throw error;
+          }
+          if (revision === refreshRevision) return;
+        }
+      } finally {
+        refreshing = undefined;
+      }
+    });
   },
 
   select: (id: string) => {
@@ -103,9 +145,16 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }
   },
 
-  saveSettings: async (settings: Settings) => {
+  saveSettings: (settings: Settings) => {
     set((s) => (s.snapshot ? { snapshot: { ...s.snapshot, settings } } : s));
-    await launcher.saveSettings(settings);
+    return writeSettings(() => launcher.saveSettings(settings));
+  },
+
+  saveInstanceSettings: (id, settings) => {
+    set((s) => s.snapshot ? {
+      snapshot: { ...s.snapshot, instances: s.snapshot.instances.map((instance) => instance.id === id ? { ...instance, settings } : instance) },
+    } : s);
+    return writeSettings(() => launcher.setInstanceSettings(id, settings));
   },
 
   clearError: () => set({ error: null }),
@@ -154,7 +203,7 @@ export function useLauncherInit() {
       gameLogs.listen(),
       launcher.onGameExit(({ id, code }) => {
         broadcast("game-exited", { instanceId: id, code });
-        if (!gameLogs.exited(id, code) && code) {
+        if (!gameLogs.exited(id) && code) {
           useLauncher.setState({ error: { id, message: `Game crashed with exit code ${code}. Its log is in Console.` } });
         }
         void refresh();

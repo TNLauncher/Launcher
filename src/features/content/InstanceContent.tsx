@@ -1,6 +1,6 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { copyText } from "@/lib/clipboard";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 import { launcher } from "@/api/launcher";
@@ -11,6 +11,7 @@ import { Logs } from "@/features/logs/Logs";
 import { Screenshots } from "@/features/screenshots/Screenshots";
 import { Worlds } from "@/features/worlds/Worlds";
 import { useDebounced } from "@/hooks/useDebounced";
+import { useInView } from "@/hooks/useInView";
 import { useFavorites, usePlugins, useSource } from "@/hooks/useSource";
 import { cx } from "@/lib/cx";
 import { compact, CONTENT_KINDS as KINDS, errorMessage, megabytes, plural } from "@/lib/format";
@@ -462,12 +463,20 @@ const ContentRow = memo(function ContentRow({ item: i, instanceId, kind, sourceI
 }, sameRow);
 
 function ItemIcon({ item, instanceId, kind }: { item: ContentItem; instanceId: string; kind: ContentKind }) {
-  const jar = useBlobUrl(kind === "mod" && !item.project?.iconUrl ? `${instanceId}/${item.file}` : null, () => launcher.modIcon(instanceId, item.file));
+  const [ref, visible] = useInView<HTMLSpanElement>(`.${s.cpaneList}`);
+  const cache = useQueryClient();
+  const key = visible && kind === "mod" && !item.project?.iconUrl ? JSON.stringify([instanceId, item.file, item.size]) : null;
+  const jar = useBlobUrl(key, () => cache.fetchQuery({
+    queryKey: ["mod-icon", instanceId, item.file, item.size],
+    queryFn: () => launcher.modIcon(instanceId, item.file).catch(() => null),
+    staleTime: 60_000,
+    gcTime: 60_000,
+  }));
   const src = item.project?.iconUrl ?? jar;
   // The jar icon is tried before the source answers; remember a failure per URL so the source's one still shows.
   const [failed, setFailed] = useState<string | null>(null);
   return (
-    <span className={s.citemIcon}>
+    <span ref={ref} className={s.citemIcon}>
       <Icon name={KINDS[kind].icon} />
       {src && src !== failed && <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} />}
     </span>

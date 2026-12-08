@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { launcher } from "@/api/launcher";
 import { cx } from "@/lib/cx";
 import type { Account, Skin } from "@/types";
-import { readySheets, skinSheet } from "./texture";
+import { acquireSheet, cachedSheet } from "./texture";
 import s from "./skin.module.css";
 
 /** The account's skin; null when there is no account or it has no skin (or failed to load), undefined while loading. */
@@ -21,17 +21,20 @@ export function useSkin(account: Account | null | undefined): Skin | null | unde
 /** The normalized sheet: undefined while the skin or its sheet is on the way, null when there is none to show. */
 export function useSheet(skin: Skin | null | undefined): string | null | undefined {
   const texture = skin?.texture;
-  const [sheet, setSheet] = useState<{ for: string; url: string | null } | null>(null);
+  const [, refresh] = useState(0);
   useEffect(() => {
-    if (!texture || readySheets.has(texture)) return;
+    if (!texture) return;
+    const sheet = acquireSheet(texture);
     let live = true;
-    skinSheet(texture).then((url) => live && setSheet({ for: texture, url }));
-    return () => void (live = false);
+    if (cachedSheet(texture) === undefined) void sheet.result.then(() => { if (live) refresh((count) => count + 1); });
+    return () => {
+      live = false;
+      sheet.release();
+    };
   }, [texture]);
   if (skin === undefined) return undefined;
   if (!texture) return null;
-  if (readySheets.has(texture)) return readySheets.get(texture)!;
-  return sheet?.for === texture ? sheet.url : undefined;
+  return cachedSheet(texture);
 }
 
 /** The face and hat layer, flat; the first letter of the name when there is no skin. */

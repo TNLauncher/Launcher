@@ -126,18 +126,16 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
   );
 }
 
-// Fetched only near the viewport: each one is a full-size PNG over IPC, a big folder would load them all at once.
-// shortcut: full-size PNGs as thumbnails; generate small ones in Rust if big folders still feel slow.
 function Thumb({ instanceId, shot, onOpen, actions }: { instanceId: string; shot: Screenshot; onOpen(): void; actions: ReturnType<typeof contextActions> }) {
-  const [ref, seen] = useInView<HTMLButtonElement>();
+  const [ref, visible] = useInView<HTMLButtonElement>();
   return (
     <button ref={ref} type="button" className={s.thumb} {...actions} title={`${shot.file} · ${taken(shot)}`} onClick={onOpen}>
-      {seen && <Shot instanceId={instanceId} file={shot.file} />}
+      {visible && <Shot instanceId={instanceId} file={shot.file} thumbnail />}
     </button>
   );
 }
 
-function Shot({ instanceId, file }: { instanceId: string; file: string }) {
-  const src = useBlobUrl(`${instanceId}/${file}`, () => launcher.screenshot(instanceId, file));
+function Shot({ instanceId, file, thumbnail }: { instanceId: string; file: string; thumbnail?: boolean }) {
+  const src = useBlobUrl(JSON.stringify([instanceId, file, thumbnail]), () => launcher.screenshot(instanceId, file, thumbnail));
   return src && <img src={src} alt={file} decoding="async" />;
 }

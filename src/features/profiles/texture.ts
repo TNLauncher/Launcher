@@ -77,19 +77,48 @@ function supersample(canvas: HTMLCanvasElement): HTMLCanvasElement {
   return out;
 }
 
-// ponytail: object URLs live for the session, one per skin seen; revoke on eviction if this ever holds hundreds.
-const sheets = new Map<string, Promise<string | null>>();
-/** Sheets already processed, so a remount paints the skin on its first frame. */
-export const readySheets = new Map<string, string | null>();
+interface Sheet {
+  users: number;
+  result: Promise<string | null>;
+  url?: string | null;
+}
 
-/** Shared by every head and model showing the same skin, so each sheet is processed once. */
-export function skinSheet(src: string): Promise<string | null> {
+const sheets = new Map<string, Sheet>();
+const IDLE_SHEETS = 8;
+
+function pruneSheets() {
+  let idle = [...sheets.values()].filter((sheet) => !sheet.users).length;
+  for (const [src, sheet] of sheets) {
+    if (idle <= IDLE_SHEETS) break;
+    if (sheet.users) continue;
+    sheets.delete(src);
+    if (sheet.url) URL.revokeObjectURL(sheet.url);
+    idle--;
+  }
+}
+
+export const cachedSheet = (src: string) => sheets.get(src)?.url;
+
+/** Keeps a shared texture alive while any mounted head or model uses it. */
+export function acquireSheet(src: string) {
   let sheet = sheets.get(src);
   if (!sheet) {
-    sheet = normalize(src)
-      .catch(() => null)
-      .then((url) => (readySheets.set(src, url), url));
-    sheets.set(src, sheet);
+    const entry: Sheet = { users: 0, result: normalize(src).catch(() => null) };
+    entry.result = entry.result.then((url) => {
+      if (sheets.get(src) !== entry && url) URL.revokeObjectURL(url);
+      return (entry.url = url);
+    });
+    sheet = entry;
   }
-  return sheet;
+  sheets.delete(src);
+  sheets.set(src, sheet);
+  sheet.users++;
+  const entry = sheet;
+  return {
+    result: entry.result,
+    release() {
+      entry.users--;
+      pruneSheets();
+    },
+  };
 }

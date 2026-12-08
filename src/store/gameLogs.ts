@@ -1,136 +1,169 @@
-// Game output per instance, outside React state: thousands of lines per second must not re-render the app.
-import { useSyncExternalStore } from "react";
+// Game output is collected outside React, with a bounded in-memory tail. The full log remains on disk.
+import { useCallback, useSyncExternalStore } from "react";
 import { launcher } from "@/api/launcher";
 import { broadcast } from "@/plugins/bridge";
 
 export type Level = "debug" | "info" | "warn" | "error";
+export type LogRow = { n: number; raw: string; level: Level };
+export type LogRows = Record<"all" | "warn" | "error", LogRow[]>;
 
-export interface LogLine {
-  /** 1-based line number within the session. */
-  n: number;
-  raw: string;
-  time: string;
-  /** `(Source)` for Fabric/Quilt lines, else the thread. */
-  origin: string;
-  level: Level;
-  text: string;
-  /** Not a log4j header: stack frames and other output that belongs to the line above. */
-  cont: boolean;
-}
-
-export interface Session {
-  lines: LogLine[];
-  /** Bumped on every visible change; the store snapshot. */
+interface Session {
+  rows: LogRows;
+  chars: number;
   rev: number;
-  /** Set on game exit; `stopped` when the user pressed Stop. */
-  exit: { code: number | null; stopped: boolean } | null;
-  stopping: boolean;
+  reading?: Promise<void>;
 }
 
+const MAX_SESSIONS = 6;
 const MAX_LINES = 20_000;
-const TRIM_SLACK = 2_000;
-// [12:34:56] [Render thread/INFO]: msg   ·   [12:34:56] [main/INFO] (FabricLoader) msg
-const HEADER = /^\[(\d\d:\d\d:\d\d)\] \[([^\]]*)\/([A-Z]+)\](?: \(([^)]*)\))?:? ?(.*)$/;
+const MAX_CHARS = 2 * 1024 * 1024;
+const HEADER = /^\[\d\d:\d\d:\d\d\] \[[^\]]*\/([A-Z]+)\]/;
 const LEVELS: Record<string, Level> = { TRACE: "debug", DEBUG: "debug", INFO: "info", WARN: "warn", ERROR: "error", FATAL: "error" };
 
+export const emptyRows = (): LogRows => ({ all: [], warn: [], error: [] });
+
+export function appendRow(rows: LogRows, row: LogRow) {
+  rows.all.push(row);
+  if (row.level === "warn" || row.level === "error") rows[row.level].push(row);
+}
+
 const sessions = new Map<string, Session>();
+const watched = new Map<string, number>();
+const stopping = new Set<string>();
 const listeners = new Set<() => void>();
 const dirty = new Set<Session>();
 let frame = 0;
+let revision = 0;
 
-function session(id: string): Session {
-  let s = sessions.get(id);
-  if (!s) sessions.set(id, (s = { lines: [], rev: 0, exit: null, stopping: false }));
-  return s;
-}
-
-export function parse(raw: string, n: number, prev: LogLine | undefined, err: boolean): LogLine {
-  const m = HEADER.exec(raw);
-  if (m) return { n, raw, time: m[1], origin: m[4] || m[2], level: LEVELS[m[3]] ?? "info", text: m[5], cont: false };
-  // Stray stderr (e.g. "Exception in thread …" before log4j is up) is an error; the rest follows its header.
-  return { n, raw, time: "", origin: "", level: err ? "error" : prev?.level ?? "info", text: raw, cont: !!prev };
-}
-
-function push(s: Session, raw: string, err: boolean) {
-  const last = s.lines[s.lines.length - 1];
-  s.lines.push(parse(raw, (last?.n ?? 0) + 1, last, err));
-  // In batches: trimming one line per push would shift the whole 20k array for every line the game prints.
-  if (s.lines.length > MAX_LINES + TRIM_SLACK) s.lines.splice(0, s.lines.length - MAX_LINES);
-}
-
-function changed(s: Session) {
-  dirty.add(s);
+function publish() {
   frame ||= requestAnimationFrame(() => {
     frame = 0;
-    for (const d of dirty) d.rev++;
+    for (const session of dirty) session.rev = ++revision;
     dirty.clear();
-    listeners.forEach((l) => l());
+    listeners.forEach((listener) => listener());
   });
 }
 
-export const gameLogs = {
-  /** Starts collecting output; call once, the result unsubscribes. */
-  listen: () =>
-    launcher.onGameLog(({ id, line, err }) => {
-      broadcast("game-log", { instanceId: id, line, err });
-      const s = session(id);
-      push(s, line, err);
-      changed(s);
-    }),
+function forget(id: string) {
+  const session = sessions.get(id);
+  if (session) dirty.delete(session);
+  sessions.delete(id);
+}
 
-  /** A new launch begins with an empty console. */
+function session(id: string): Session {
+  const current = sessions.get(id) ?? { rows: emptyRows(), chars: 0, rev: ++revision };
+  sessions.delete(id);
+  sessions.set(id, current);
+  if (sessions.size > MAX_SESSIONS) {
+    for (const key of sessions.keys()) {
+      if (key === id || watched.has(key)) continue;
+      forget(key);
+      break;
+    }
+  }
+  return current;
+}
+
+function push(session: Session, raw: string, err: boolean) {
+  const { rows } = session;
+  const last = rows.all.at(-1);
+  const match = HEADER.exec(raw);
+  const level = match ? LEVELS[match[1]] ?? "info" : err ? "error" : last?.level ?? "info";
+  const marker = " … [line truncated]";
+  if (raw.length > MAX_CHARS) raw = raw.slice(0, MAX_CHARS - marker.length) + marker;
+  appendRow(rows, { n: (last?.n ?? 0) + 1, raw, level });
+  session.chars += raw.length;
+  if (rows.all.length <= MAX_LINES && session.chars <= MAX_CHARS) return;
+
+  // Trim a batch so busy logs never shift a large array for each incoming line.
+  let remove = 0;
+  while (remove < rows.all.length - 1 && (rows.all.length - remove > MAX_LINES - 1000 || session.chars > MAX_CHARS * 0.9)) {
+    session.chars -= rows.all[remove++].raw.length;
+  }
+  const first = rows.all[remove].n;
+  rows.all.splice(0, remove);
+  for (const level of ["warn", "error"] as const) {
+    const index = rows[level].findIndex((line) => line.n >= first);
+    rows[level].splice(0, index < 0 ? rows[level].length : index);
+  }
+}
+
+export const gameLogs = {
+  listen: () => launcher.onGameLog(({ id, line, err }) => {
+    broadcast("game-log", { instanceId: id, line, err });
+    const current = session(id);
+    push(current, line, err);
+    dirty.add(current);
+    publish();
+  }),
+
   reset(id: string) {
-    sessions.set(id, { lines: [], rev: (sessions.get(id)?.rev ?? 0) + 1, exit: null, stopping: false });
-    changed(session(id));
+    forget(id);
+    session(id);
+    publish();
+  },
+
+  retain(ids: Set<string>) {
+    const size = sessions.size + stopping.size;
+    for (const id of sessions.keys()) if (!ids.has(id)) forget(id);
+    for (const id of stopping) if (!ids.has(id)) stopping.delete(id);
+    if (sessions.size + stopping.size !== size) publish();
   },
 
   /** Returns whether the user stopped the game. */
-  exited(id: string, code: number | null): boolean {
-    const s = session(id);
-    s.exit = { code, stopped: s.stopping };
-    s.stopping = false;
-    changed(s);
-    return s.exit.stopped;
+  exited(id: string): boolean {
+    const stopped = stopping.delete(id);
+    if (!watched.has(id)) forget(id);
+    publish();
+    return stopped;
   },
 
-  isStopping(id: string) {
-    return sessions.get(id)?.stopping ?? false;
-  },
+  isStopping: (id: string) => stopping.has(id),
 
   async stop(id: string) {
-    const s = session(id);
-    if (s.stopping) return;
-    s.stopping = true;
-    changed(s);
+    if (stopping.has(id)) return;
+    stopping.add(id);
+    publish();
     try {
       await launcher.stopGame(id);
-    } catch (e) {
-      s.stopping = false;
-      changed(s);
-      throw e;
+    } catch (error) {
+      stopping.delete(id);
+      publish();
+      throw error;
     }
   },
 
-  /** Fills a console that saw no live output this run from the last session's file. */
+  /** Reloads evicted history from disk, joining concurrent reads of the same session. */
   async load(id: string) {
-    if (sessions.get(id)?.lines.length) return;
-    const text = await launcher.readGameLog(id);
-    const s = session(id);
-    if (s.lines.length || !text) return;
-    for (const line of text.split("\n")) if (line) push(s, line, false);
-    changed(s);
+    const current = session(id);
+    if (current.rows.all.length) return;
+    current.reading ??= launcher.readGameLog(id).then((text) => {
+      if (sessions.get(id) !== current || current.rows.all.length || !text) return;
+      for (const line of text.split("\n")) if (line) push(current, line, false);
+      dirty.add(current);
+      publish();
+    }).finally(() => { current.reading = undefined; });
+    await current.reading;
   },
 };
 
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
-/** Re-renders when the instance's log changes; the returned session is mutable, key memos on `rev`. */
-export function useGameLog(id: string | undefined): Session | undefined {
-  useSyncExternalStore(subscribe, () => (id ? sessions.get(id)?.rev ?? -1 : -1));
-  return id ? sessions.get(id) : undefined;
+export function useGameLog(id: string): LogRows | undefined {
+  const watch = useCallback((listener: () => void) => {
+    watched.set(id, (watched.get(id) ?? 0) + 1);
+    const unsubscribe = subscribe(listener);
+    return () => {
+      unsubscribe();
+      const count = watched.get(id)! - 1;
+      if (count) watched.set(id, count);
+      else watched.delete(id);
+    };
+  }, [id]);
+  useSyncExternalStore(watch, () => sessions.get(id)?.rev ?? -1);
+  return sessions.get(id)?.rows;
 }
 
-/** Just the Stop-pending flag: unlike `useGameLog`, new output lines don't re-render the caller. */
 export function useGameStopping(id: string | undefined): boolean {
-  return useSyncExternalStore(subscribe, () => (id ? gameLogs.isStopping(id) : false));
+  return useSyncExternalStore(subscribe, () => id !== undefined && stopping.has(id));
 }

@@ -55,7 +55,7 @@ export const launcher = {
   /** Newest first. */
   listScreenshots: (id: string) => call<Screenshot[]>("list_screenshots", { id }),
   deleteScreenshot: (id: string, file: string) => call<void>("delete_screenshot", { id, file }),
-  screenshot: (id: string, file: string) => call<ArrayBuffer>("screenshot_bytes", { id, file }),
+  screenshot: (id: string, file: string, thumbnail?: boolean) => call<ArrayBuffer>("screenshot_bytes", { id, file, thumbnail }),
   /** Last played first. */
   listWorlds: (id: string) => call<World[]>("list_worlds", { id }),
   worldIcon: (id: string, folder: string) => call<ArrayBuffer>("world_icon", { id, folder }),

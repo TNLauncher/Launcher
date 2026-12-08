@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { launcher } from "@/api/launcher";
+import { useState } from "react";
 import { Button, Input, Switch, Textarea } from "@/components/ui";
 import { cx } from "@/lib/cx";
-import { errorMessage } from "@/lib/format";
+import { useAutosave } from "@/hooks/useAutosave";
 import { useLauncher } from "@/store/LauncherContext";
 import { DEFAULT_JVM_ARGS, Group, RamSlider, Row } from "@/features/settings/SettingsView";
 import type { Instance, InstanceSettings, Settings } from "@/types";
 import s from "@/features/settings/settings.module.css";
-
-const SAVE_DELAY = 400;
 
 type Key = keyof Settings & keyof InstanceSettings;
 /** Fields one "Custom" switch covers. */
@@ -22,24 +19,16 @@ const SECTIONS = {
 /** Per-instance overrides of the global settings, Prism style: every section is global until switched to custom. */
 export function InstanceSettingsPane({ instance }: { instance: Instance }) {
   const global = useLauncher((st) => st.snapshot?.settings);
-  const refresh = useLauncher((st) => st.refresh);
+  const saveSettings = useLauncher((st) => st.saveInstanceSettings);
   const [form, setForm] = useState(instance.settings);
   const [status, setStatus] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const autosave = useAutosave((next: InstanceSettings) => saveSettings(instance.id, next), setStatus, "Saved");
   if (!global) return null;
 
   function update(patch: Partial<InstanceSettings>) {
     const next = { ...form, ...patch };
     setForm(next);
-    setStatus("Saving…");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      launcher.setInstanceSettings(instance.id, next).then(
-        () => (setStatus("Saved"), refresh()),
-        (e) => setStatus(`Could not save: ${errorMessage(e)}`)
-      );
-    }, SAVE_DELAY);
+    autosave(next);
   }
 
   // Shown value: the override, else the global one. Editing a field makes it custom.

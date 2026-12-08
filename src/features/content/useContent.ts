@@ -45,13 +45,35 @@ export function matchInstalledVersion(file: string, versionNumber: string | unde
   );
 }
 
-/** Fetches compatible versions for a project, falling back to any game version for packs/shaders when none are tagged for the exact release. */
-export async function fetchCompatibleVersions(source: string, project: string, kind: ContentKind, gameVersion: string, loader: string): Promise<Version[]> {
-  let list = await sources.versions(source, project, { kind, gameVersion, loader });
-  if (!list.length && kind !== "mod") {
-    list = await sources.versions(source, project, { kind, loader });
+const versionQueue: (() => void)[] = [];
+let activeVersionRequests = 0;
+
+/** Cap calls across the list, bulk checks and detail so a modpack cannot flood the plugin bridge. */
+export async function fetchCompatibleVersions(source: string, project: string, kind: ContentKind, gameVersion: string, loader: string, signal?: AbortSignal): Promise<Version[]> {
+  if (signal?.aborted) throw signal.reason;
+  if (activeVersionRequests < 8) activeVersionRequests++;
+  else await new Promise<void>((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    };
+    const cancel = () => {
+      versionQueue.splice(versionQueue.indexOf(start), 1);
+      reject(signal?.reason);
+    };
+    versionQueue.push(start);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    if (signal?.aborted) throw signal.reason;
+    const list = await sources.versions(source, project, { kind, gameVersion, loader });
+    if (signal?.aborted) throw signal.reason;
+    return list.length || kind === "mod" ? list : await sources.versions(source, project, { kind, loader });
+  } finally {
+    const next = versionQueue.shift();
+    if (next) next();
+    else activeVersionRequests--;
   }
-  return list;
 }
 
 /**
@@ -91,12 +113,11 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
     [projectIds]
   );
   const { versionsByProject, checkingVersions } = useQueries({
-    queries: projectIds.map((pid) => ({
+    queries: identify && source ? projectIds.map((pid) => ({
       queryKey: ["content-versions", source, pid, kind, instance.version, instance.loader],
-      queryFn: () => fetchCompatibleVersions(source!, pid, kind, instance.version, instance.loader),
-      enabled: identify && !!source,
+      queryFn: ({ signal }) => fetchCompatibleVersions(source, pid, kind, instance.version, instance.loader, signal),
       staleTime: 5 * 60_000,
-    })),
+    })) : [],
     combine,
   });
 
