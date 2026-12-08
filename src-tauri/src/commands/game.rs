@@ -2,7 +2,7 @@ use crate::error::Result;
 use crate::services::launcher::{self, LaunchEvent};
 use crate::services::logs;
 use crate::state::AppState;
-use tauri::{ipc::Channel, AppHandle, State};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 #[tauri::command]
 /// `world`: a folder in the instance's `saves/` to open straight away; `None` = the title screen.
@@ -23,12 +23,12 @@ pub fn stop_game(state: State<'_, AppState>, id: String) -> Result<()> {
 
 /// The last session's game output, for instances whose lines were not streamed this run.
 #[tauri::command]
-pub fn read_game_log(state: State<'_, AppState>, id: String) -> Result<String> {
-    logs::read_log(&state, &id)
+pub async fn read_game_log(app: AppHandle, id: String) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || logs::read_log(&app.state::<AppState>(), &id)).await?
 }
 
 /// The last session's crash report and JVM error file; empty when it wrote none.
 #[tauri::command]
-pub fn read_crash_report(state: State<'_, AppState>, id: String) -> Result<String> {
-    logs::crash_reports(&state, &id)
+pub async fn read_crash_report(app: AppHandle, id: String) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || logs::crash_reports(&app.state::<AppState>(), &id)).await?
 }

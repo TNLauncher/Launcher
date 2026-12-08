@@ -23,7 +23,7 @@ pub fn read_log(state: &AppState, id: &str) -> Result<String> {
         use std::io::Seek;
         file.seek(std::io::SeekFrom::Start(len - LOG_TAIL_BYTES))?;
     }
-    file.read_to_end(&mut bytes)?;
+    file.take(LOG_TAIL_BYTES).read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
     // A cut tail starts mid-line; drop the fragment.
     let text = if len > LOG_TAIL_BYTES { text.split_once('\n').map_or("", |(_, t)| t) } else { &text };

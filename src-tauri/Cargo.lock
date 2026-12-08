@@ -4568,6 +4568,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gtk",
+ "image",
  "percent-encoding",
  "reqwest 0.12.28",
  "serde",
