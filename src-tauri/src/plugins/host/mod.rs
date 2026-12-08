@@ -88,6 +88,7 @@ pub async fn request(app: &tauri::AppHandle, state: &AppState, plugin: &str, met
         _ => unknown(method),
     };
     if let (Ok(_), Need::Content, Some(id)) = (&out, need, instance) {
+        state.mod_counts.lock().unwrap().remove(&id);
         let _ = app.emit(crate::events::INSTANCE_CHANGED, id);
     }
     out

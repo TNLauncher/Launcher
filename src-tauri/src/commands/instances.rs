@@ -126,14 +126,22 @@ pub fn delete_screenshot(state: State<'_, AppState>, id: String, file: String) -
 
 /// Raw PNG bytes. Images go through IPC: WebKitGTK won't display custom-scheme URLs on the dev server's http origin.
 #[tauri::command]
-pub fn screenshot_bytes(state: State<'_, AppState>, id: String, file: String) -> Result<Response> {
-    Ok(Response::new(screenshots::read(&state, &id, &file)?))
+pub async fn screenshot_bytes(app: tauri::AppHandle, id: String, file: String, thumbnail: Option<bool>) -> Result<Response> {
+    static PREVIEWS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let preview = thumbnail.unwrap_or_default();
+    let permit = if preview { Some(PREVIEWS.acquire().await.expect("preview semaphore stays open")) } else { None };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        let state = app.state::<AppState>();
+        let bytes = if preview { screenshots::thumbnail(&state, &id, &file)? } else { screenshots::read(&state, &id, &file)? };
+        Ok(Response::new(bytes))
+    }).await?
 }
 
 /// The icon packed inside a mod jar; errors when the mod has none.
 #[tauri::command]
-pub fn mod_icon(state: State<'_, AppState>, id: String, file: String) -> Result<Response> {
-    Ok(Response::new(content::icon(&state, &id, &file)?.0))
+pub async fn mod_icon(app: tauri::AppHandle, id: String, file: String) -> Result<Response> {
+    tauri::async_runtime::spawn_blocking(move || Ok(Response::new(content::icon(&app.state::<AppState>(), &id, &file)?.0))).await?
 }
 
 #[tauri::command]

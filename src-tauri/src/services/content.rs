@@ -92,6 +92,7 @@ pub fn toggle(state: &AppState, id: &str, kind: ContentKind, file: &str) -> Resu
             None => format!("{file}{DISABLED}"),
         };
         std::fs::rename(dir.join(file), dir.join(target))?;
+        state.mod_counts.lock().unwrap().remove(id);
         return Ok(());
     }
     let instance = state.paths.instance_dir(id)?;
@@ -219,6 +220,9 @@ fn prop_unescape(v: &str) -> String {
 
 pub fn delete(state: &AppState, id: &str, kind: ContentKind, file: &str) -> Result<()> {
     std::fs::remove_file(state.paths.content_dir(id, kind)?.join(safe_file(file)?))?;
+    if kind == ContentKind::Mod {
+        state.mod_counts.lock().unwrap().remove(id);
+    }
     Ok(())
 }
 
@@ -298,6 +302,7 @@ pub async fn install(
             let _ = std::fs::remove_file(dir.join(old));
         }
         if kind == ContentKind::Mod {
+            state.mod_counts.lock().unwrap().remove(id);
             queue.extend(
                 picked
                     .dependencies

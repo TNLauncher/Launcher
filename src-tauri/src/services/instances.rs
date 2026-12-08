@@ -127,17 +127,32 @@ pub fn delete(state: &AppState, id: &str) -> Result<()> {
 
 /// Number of enabled mod jars per instance.
 pub fn mod_counts(state: &AppState, instances: &[Instance]) -> HashMap<String, usize> {
+    let mut cache = state.mod_counts.lock().unwrap();
+    let ids: std::collections::HashSet<_> = instances.iter().map(|instance| instance.id.as_str()).collect();
+    cache.retain(|id, _| ids.contains(id.as_str()));
     instances
         .iter()
         .map(|i| {
-            let n = state
-                .paths
-                .mods_dir(&i.id)
-                .ok()
-                .and_then(|d| std::fs::read_dir(d).ok())
-                .map(|d| d.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".jar")).count())
-                .unwrap_or(0);
-            (i.id.clone(), n)
+            let count = (|| {
+                let dir = state.paths.mods_dir(&i.id).ok()?;
+                let modified = std::fs::metadata(&dir).and_then(|meta| meta.modified()).ok();
+                if let (Some(modified), Some(&(previous, scanned, count))) = (modified, cache.get(&i.id)) {
+                    // Coarse filesystem timestamps can hide several external edits in the same interval.
+                    if previous == modified && scanned.elapsed() < std::time::Duration::from_secs(2) {
+                        return Some(count);
+                    }
+                }
+                cache.remove(&i.id);
+                let count = std::fs::read_dir(dir).ok()?
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| entry.file_name().to_string_lossy().ends_with(".jar"))
+                    .count();
+                if let Some(modified) = modified {
+                    cache.insert(i.id.clone(), (modified, std::time::Instant::now(), count));
+                }
+                Some(count)
+            })();
+            (i.id.clone(), count.unwrap_or_default())
         })
         .collect()
 }

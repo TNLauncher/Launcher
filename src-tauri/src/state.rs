@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Mutex, RwLock};
+use std::time::{Instant, SystemTime};
 
 /// Shared backend state, registered with `app.manage` and injected into commands.
 pub struct AppState {
@@ -14,6 +15,7 @@ pub struct AppState {
     pub store_lock: Mutex<()>,
     /// Instance ids that are currently installing or running.
     pub running: Mutex<HashSet<String>>,
+    pub mod_counts: Mutex<HashMap<String, (SystemTime, Instant, usize)>>,
     /// Live game processes by instance id; held so the UI can stop them.
     pub games: Mutex<HashMap<String, Child>>,
     /// Modpack imports in flight by project id; aborting one cancels it.
@@ -34,6 +36,7 @@ impl AppState {
             http,
             store_lock: Mutex::new(()),
             running: Mutex::new(HashSet::new()),
+            mod_counts: Mutex::new(HashMap::new()),
             games: Mutex::new(HashMap::new()),
             imports: Mutex::new(HashMap::new()),
             launches: Mutex::new(HashMap::new()),
