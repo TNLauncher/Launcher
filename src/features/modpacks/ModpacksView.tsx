@@ -1,10 +1,10 @@
 import { contextActions } from "@/components/ui/ContextMenu";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, memo, Suspense, useCallback, useMemo, useRef } from "react";
 import { gameVersionsQuery } from "@/api/mojang";
 import { sources, type Hit, type SourceInfo } from "@/api/sources";
 import { View } from "@/components/layout/View";
-import { Banner, Button, Chip, EmptyState, Icon, Pill, PillGroup, SearchInput, Select, Skeleton } from "@/components/ui";
+import { Banner, Button, Chip, EmptyState, Icon, IconButton, Pill, PillGroup, SearchInput, Select, Skeleton } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { useDebounced } from "@/hooks/useDebounced";
 import { useFavorites, useSource } from "@/hooks/useSource";
@@ -64,33 +64,31 @@ function Catalog({ source }: { source: SourceInfo }) {
   const filters = { query: debounced, gameVersion: gameVersion || undefined, loader: loader || undefined, categories, sort };
   const filtered = !!(debounced || gameVersion || loader || categories.length);
 
+  const [offset, setOffset] = useRouteState(`packs.offset.${source.id}`, 0);
+  const summary = useRef<HTMLDivElement>(null);
   const gameVersions = useQuery({ ...gameVersionsQuery, select: (versions) => versions.filter((v) => v.type === "release").map((v) => v.id) });
-  const packs = useInfiniteQuery({
-    queryKey: ["packs", source.id, filters],
-    queryFn: ({ pageParam }) => sources.search(source.id, { kind: "modpack", ...filters, offset: pageParam, limit: PACK_PAGE }),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.offset + last.hits.length < last.total ? last.offset + last.hits.length : undefined),
-    placeholderData: keepPreviousData,
+  const packs = useQuery({
+    queryKey: ["packs", source.id, filters, offset],
+    queryFn: () => sources.search(source.id, { kind: "modpack", ...filters, offset, limit: PACK_PAGE }),
+    enabled: !favOnly,
+    gcTime: 60_000,
   });
-  const hits = packs.data?.pages.flatMap((p) => p.hits) ?? [];
-  const total = packs.data?.pages[0]?.total ?? 0;
-
-  // Load the next page when the end of the list scrolls into view; the sentinel is unmounted while favorites show.
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = packs;
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !hasNextPage) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && !isFetchingNextPage && fetchNextPage(), { root: el.closest("main"), rootMargin: "400px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, favOnly]);
+  const total = favOnly ? favorites.hits.length : packs.data?.total ?? 0;
+  const pageOffset = favOnly ? Math.min(offset, Math.max(0, Math.ceil(total / PACK_PAGE) - 1) * PACK_PAGE) : offset;
+  const hits = favOnly ? favorites.hits.slice(pageOffset, pageOffset + PACK_PAGE) : packs.data?.hits ?? [];
+  const page = (next: number) => {
+    setOffset(next);
+    summary.current?.focus({ preventScroll: true });
+    summary.current?.closest("main")?.scrollTo(0, 0);
+  };
 
   const toggleCategory = (c: string) => {
     setFavOnly(false);
+    setOffset(0);
     setCategories((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
   };
   const reset = () => {
+    setOffset(0);
     setQuery("");
     setGameVersion("");
     setLoader("");
@@ -109,27 +107,27 @@ function Catalog({ source }: { source: SourceInfo }) {
         <div className={s.packsFilters}>
           <SourcePicker />
           <div className={s.packsFilterRow}>
-            <SearchInput className={s.packsSearch} label="Search modpacks" value={query} onChange={setQuery} />
+            <SearchInput className={s.packsSearch} label="Search modpacks" value={query} onChange={(value) => { setOffset(0); setQuery(value); }} />
             <Select
               label="Minecraft version"
               className={s.packsVersion}
               value={gameVersion}
-              onChange={setGameVersion}
+              onChange={(value) => { setOffset(0); setGameVersion(value); }}
               placeholder="Loading versions…"
               options={[{ value: "", label: "Any version" }, ...(gameVersions.data ?? []).map((v) => ({ value: v, label: v }))]}
             />
             <PillGroup label="Loader">
               {LOADER_PILLS.map(([value, label]) => (
-                <Pill key={label} pressed={loader === value} onClick={() => setLoader(value)}>
+                <Pill key={label} pressed={loader === value} onClick={() => { setOffset(0); setLoader(value); }}>
                   {label}
                 </Pill>
               ))}
             </PillGroup>
-            <Select label="Sort" className={s.packsSort} value={sort} onChange={setSort} options={source.sorts.map((c) => ({ value: c.id, label: c.label }))} />
+            <Select label="Sort" className={s.packsSort} value={sort} onChange={(value) => { setOffset(0); setSort(value); }} options={source.sorts.map((c) => ({ value: c.id, label: c.label }))} />
           </div>
           <div className={s.packsFilterRow}>
             <PillGroup label="Categories" wrap>
-              <Pill pressed={favOnly} icon="star" count={favorites.hits.length} onClick={() => setFavOnly((f) => !f)}>
+              <Pill pressed={favOnly} icon="star" count={favorites.hits.length} onClick={() => { setOffset(0); setFavOnly((f) => !f); }}>
                 Favorites
               </Pill>
               {packCategories.map((c) => (
@@ -141,45 +139,31 @@ function Catalog({ source }: { source: SourceInfo }) {
           </div>
         </div>
 
-        {favOnly ? (
-          <div className={s.packsList}>
-            {favorites.hits.length ? (
-              favorites.hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} favorite={favorites.ids.has(h.id)} onFavorite={favorites.toggle} />)
-            ) : (
-              <EmptyState icon="star">No favorite modpacks yet. Open one and star it.</EmptyState>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className={s.packsSummary} aria-live="polite">
-              <span className="mono">{packs.data ? `${total.toLocaleString("en")} modpacks` : "Searching…"}</span>
-              {filtered && (
-                <Button variant="link" onClick={reset}>
-                  Clear filters
-                </Button>
-              )}
-            </div>
-
-            <div className={cx(s.packsList, packs.isPlaceholderData && s.stale)}>
-              {packs.isError && !packs.data ? (
-                <Banner message={`${source.name} search failed: ${errorMessage(packs.error)}`} onRetry={() => packs.refetch()} />
-              ) : !packs.data ? (
-                Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={124} />)
-              ) : !hits.length ? (
-                <EmptyState
-                  icon="search_off"
-                  action={filtered && <Button onClick={reset}>Clear filters</Button>}
-                >
-                  No modpacks match these filters.
-                </EmptyState>
-              ) : (
-                hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} favorite={favorites.ids.has(h.id)} onFavorite={favorites.toggle} />)
-              )}
-              <div ref={sentinel} />
-              {isFetchingNextPage && <Skeleton height={124} />}
-              {packs.isFetchNextPageError && <Banner message="Could not load more modpacks." onRetry={() => fetchNextPage()} />}
-            </div>
-          </>
+        <div className={s.packsSummary} ref={summary} tabIndex={-1}>
+          <span className="mono" role="status">{favOnly || packs.data ? `${total.toLocaleString("en")} modpacks` : packs.isError ? "Search failed" : "Searching…"}</span>
+          {!favOnly && filtered && <Button variant="link" onClick={reset}>Clear filters</Button>}
+        </div>
+        <div className={s.packsList}>
+          {!favOnly && packs.isError ? (
+            <Banner message={`${source.name} search failed: ${errorMessage(packs.error)}`} onRetry={() => packs.refetch()} />
+          ) : !favOnly && !packs.data ? (
+            Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={124} />)
+          ) : !hits.length ? (
+            favOnly ? <EmptyState icon="star">No favorite modpacks yet. Open one and star it.</EmptyState> : (
+              <EmptyState icon="search_off" action={filtered && <Button onClick={reset}>Clear filters</Button>}>
+                No modpacks match these filters.
+              </EmptyState>
+            )
+          ) : (
+            hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} favorite={favorites.ids.has(h.id)} onFavorite={favorites.toggle} />)
+          )}
+        </div>
+        {(total > PACK_PAGE || pageOffset > 0) && (
+          <nav className={s.packsPages} aria-label="Modpack pages">
+            <IconButton icon="chevron_left" label="Previous page" disabled={pageOffset === 0} onClick={() => page(Math.max(0, pageOffset - PACK_PAGE))} />
+            <span className="mono" aria-live="polite">Page {Math.floor(pageOffset / PACK_PAGE) + 1}{total > 0 && ` of ${Math.ceil(total / PACK_PAGE)}`}</span>
+            <IconButton icon="chevron_right" label="Next page" disabled={!hits.length || pageOffset + hits.length >= total} onClick={() => page(pageOffset + hits.length)} />
+          </nav>
         )}
       </div>
     </>

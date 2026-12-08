@@ -41,7 +41,7 @@ export function ContentDetail({
   const project = useQuery({ queryKey: ["project", source.id, id], queryFn: () => sources.project(source.id, id) });
   const versions = useQuery({
     queryKey: ["content-versions", source.id, id, kind, instance.version, instance.loader],
-    queryFn: () => fetchCompatibleVersions(source.id, id, kind, instance.version, instance.loader),
+    queryFn: ({ signal }) => fetchCompatibleVersions(source.id, id, kind, instance.version, instance.loader, signal),
   });
   const [tab, setTab] = useRouteState<Section>("content.tab", "description");
   const backLabel = useBackLabel();

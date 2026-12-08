@@ -13,7 +13,7 @@
 
 .packs-summary { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-glyph); font-size: 11px; color: var(--subtle); min-height: 18px; }
 .packs-list { display: flex; flex-direction: column; gap: var(--space-sibling); transition: opacity var(--quick) var(--butter); }
-.packs-list.stale { opacity: 0.55; }
+.packs-pages { display: flex; justify-content: center; align-items: center; gap: var(--space-sibling); color: var(--muted); }
 
 /* A row leads with the pack's own screenshot: packs are chosen by how they look as much as by what they list. */
 .pack-row {

@@ -9,6 +9,7 @@ import { call } from "@/api/ipc";
 /** A `plugin-call` event from Rust: run `method(...args)` in the plugin's background frame. */
 interface PluginCall {
   id: number;
+  expiresAt: number;
   plugin: string;
   /** What the plugin registered: `source`, `account`, `importer` or `runtime`. */
   target: string;
@@ -27,16 +28,16 @@ interface Frame {
 interface Background {
   win: Window;
   ready: boolean;
-  /** Calls that arrived before `ready`. */
-  queue: PluginCall[];
 }
 
 const frames = new Map<Window, Frame>();
 const backgrounds = new Map<string, Background>();
-/** Calls for plugins whose background frame is not mounted yet. */
-const waiting = new Map<string, PluginCall[]>();
-/** Which plugin each call in flight went to, so only that plugin's frame can answer it. */
-const inFlight = new Map<number, string>();
+interface Pending {
+  call: PluginCall;
+  timer: ReturnType<typeof setTimeout>;
+  window?: Window;
+}
+const pending = new Map<number, Pending>();
 /** Frames whose plugin finished `activate`; kept on the window so a remount (StrictMode) stays ready. */
 const readyFrames = new WeakSet<Window>();
 
@@ -58,47 +59,52 @@ export const bumpPluginRevision = () => usePluginStore.setState((s) => ({ failur
 export const pluginBase = convertFileSrc("", "plugin");
 
 const post = (win: Window, msg: object) => win.postMessage({ tn: 1, ...msg }, "*");
-const reply = (id: number, ok: boolean, value: unknown) => {
-  inFlight.delete(id);
-  return call<void>("plugin_reply", { id, ok, value: value ?? null });
-};
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function deliver(c: PluginCall) {
-  const bg = backgrounds.get(c.plugin);
-  if (!bg) {
-    waiting.set(c.plugin, [...(waiting.get(c.plugin) ?? []), c]);
-  } else if (!bg.ready) {
-    bg.queue.push(c);
-  } else {
-    inFlight.set(c.id, c.plugin);
-    post(bg.win, { type: "call", callId: c.id, target: c.target, method: c.method, args: c.args });
-  }
+function forget(id: number) {
+  const entry = pending.get(id);
+  if (entry) clearTimeout(entry.timer);
+  pending.delete(id);
 }
 
-function fail(plugin: string, error: string) {
-  const bg = backgrounds.get(plugin);
-  for (const c of [...(bg?.queue ?? []), ...(waiting.get(plugin) ?? [])]) void reply(c.id, false, `${plugin} failed to start: ${error}`);
-  if (bg) bg.queue = [];
-  waiting.delete(plugin);
+function reply(id: number, ok: boolean, value: unknown) {
+  forget(id);
+  return call<void>("plugin_reply", { id, ok, value: value ?? null });
+}
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function deliver(entry: Pending) {
+  const c = entry.call;
+  if (c.expiresAt <= Date.now()) {
+    forget(c.id);
+    return;
+  }
+  if (entry.window) return;
+  const error = usePluginStore.getState().failures[c.plugin];
+  if (error) {
+    void reply(c.id, false, `${c.plugin} failed to start: ${error}`);
+    return;
+  }
+  const bg = backgrounds.get(c.plugin);
+  if (!bg?.ready) return;
+  entry.window = bg.win;
+  post(bg.win, { type: "call", callId: c.id, target: c.target, method: c.method, args: c.args });
+  c.args = [];
 }
 
 /** Registers a mounted plugin frame; returns its cleanup. */
 export function attachFrame(win: Window, plugin: string, background: boolean, instances: boolean): () => void {
   frames.set(win, { plugin, background, instances });
   if (background) {
-    const bg: Background = { win, ready: readyFrames.has(win), queue: [] };
-    backgrounds.set(plugin, bg);
-    waiting.get(plugin)?.forEach(deliver);
-    waiting.delete(plugin);
+    backgrounds.set(plugin, { win, ready: readyFrames.has(win) });
+    for (const entry of pending.values()) if (entry.call.plugin === plugin) deliver(entry);
   }
   return () => {
     frames.delete(win);
-    const bg = backgrounds.get(plugin);
-    if (background && bg?.win === win) {
-      // Unmounted (turned off, or a dev remount): calls wait for the next frame; Rust times them out.
-      waiting.set(plugin, [...(waiting.get(plugin) ?? []), ...bg.queue]);
+    if (background && backgrounds.get(plugin)?.win === win) {
       backgrounds.delete(plugin);
+      // A call already sent may have side effects. Fail it instead of replaying it on a replacement frame.
+      for (const { call: c, window } of pending.values()) {
+        if (window === win) void reply(c.id, false, `${plugin} closed before answering`);
+      }
     }
   };
 }
@@ -119,24 +125,33 @@ window.addEventListener("message", (e) => {
   if (!frame || !m || m.tn !== 1) return;
   const win = e.source as Window;
   const bg = frame.background ? backgrounds.get(frame.plugin) : undefined;
+  const fromBackground = bg?.win === win;
 
   switch (m.type) {
     case "ready":
-      if (!bg) return;
+      if (!fromBackground) return;
       readyFrames.add(win);
       setFailure(frame.plugin, null);
       bg.ready = true;
-      bg.queue.splice(0).forEach(deliver);
+      for (const entry of pending.values()) if (entry.call.plugin === frame.plugin) deliver(entry);
       break;
     case "failed":
-      if (!bg) return;
+      if (!fromBackground) return;
       setFailure(frame.plugin, String(m.error));
-      fail(frame.plugin, String(m.error));
+      for (const { call: c } of pending.values()) {
+        if (c.plugin === frame.plugin) void reply(c.id, false, `${frame.plugin} failed to start: ${String(m.error)}`);
+      }
       break;
-    case "result":
-      if (!bg || inFlight.get(m.callId) !== frame.plugin) return;
+    case "result": {
+      const entry = pending.get(m.callId);
+      if (!fromBackground || entry?.window !== win) return;
+      if (entry.call.expiresAt <= Date.now()) {
+        forget(m.callId);
+        return;
+      }
       void reply(m.callId, !!m.ok, m.ok ? m.value : String(m.error));
       break;
+    }
     case "emit":
       emitToPlugin(frame.plugin, String(m.name), m.payload ?? null);
       break;
@@ -164,4 +179,9 @@ window.addEventListener("message", (e) => {
 void listen<{ plugin: string; name: string; payload: unknown }>("plugin-event", (e) => emitToPlugin(e.payload.plugin, e.payload.name, e.payload.payload));
 
 // Started at import, before anything can ask Rust for a plugin call; Rust holds calls until then.
-void listen<PluginCall>("plugin-call", (e) => deliver(e.payload)).then(() => call<void>("plugin_host_ready"));
+void listen<PluginCall>("plugin-call", ({ payload: call }) => {
+  if (call.expiresAt <= Date.now() || pending.has(call.id)) return;
+  const entry = { call, timer: setTimeout(() => forget(call.id), call.expiresAt - Date.now()) };
+  pending.set(call.id, entry);
+  deliver(entry);
+}).then(() => call<void>("plugin_host_ready"));

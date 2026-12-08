@@ -1,11 +1,12 @@
 import { contextActions } from "@/components/ui/ContextMenu";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { View } from "@/components/layout/View";
 import { useNavItems } from "@/components/layout/Sidebar";
 import { Button, ConfirmDialog, Icon, IconButton, Input, Select, Switch, Textarea } from "@/components/ui";
 import { useChanged } from "@/hooks/useChanged";
+import { useAutosave } from "@/hooks/useAutosave";
 import { useLauncherUpdate, useLauncherUpdateQuery } from "@/hooks/useUpdates";
 import { cx } from "@/lib/cx";
 import { errorMessage } from "@/lib/format";
@@ -26,8 +27,6 @@ const DEFAULTS: Omit<Settings, "layout"> = {
   fullscreen: false,
   afterLaunch: "hide",
 };
-const SAVE_DELAY = 400;
-
 export function SettingsView() {
   const settings = useLauncher((st) => st.snapshot?.settings ?? null);
   const saveSettings = useLauncher((st) => st.saveSettings);
@@ -35,13 +34,16 @@ export function SettingsView() {
   const [status, setStatus] = useState("Changes save automatically");
   const statusChanged = useChanged(status);
   const [confirmReset, setConfirmReset] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const autosave = useAutosave(
+    (next: Settings) => saveSettings({ ...next, layout: useLauncher.getState().snapshot?.settings.layout ?? null }),
+    setStatus,
+    "All changes saved"
+  );
   const updateWaiting = useLauncherUpdate();
 
   useEffect(() => {
     if (!form && settings) setForm(settings);
   }, [settings, form]);
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   if (!form) return <View />;
   const saving = status === "Saving…";
@@ -50,15 +52,7 @@ export function SettingsView() {
   function update(patch: Partial<Settings>) {
     const next = { ...form!, ...patch };
     setForm(next);
-    setStatus("Saving…");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      // The layout is edited elsewhere (Home, the sidebar group): save the latest one, not this form's copy.
-      saveSettings({ ...next, layout: useLauncher.getState().snapshot?.settings.layout ?? null }).then(
-        () => setStatus("All changes saved"),
-        (e) => setStatus(`Could not save: ${errorMessage(e)}`)
-      );
-    }, SAVE_DELAY);
+    autosave(next);
   }
 
   const int = (v: string, fallback: number) => Math.max(1, parseInt(v, 10) || fallback);
