@@ -1,11 +1,12 @@
 import { memo, useEffect, useState } from "react";
 import { launcher } from "@/api/launcher";
-import { Button, Chip, ConfirmDialog, Dialog, Dot, Icon, IconButton, Input, Menu, Meta, toast } from "@/components/ui";
+import { Button, Chip, ConfirmDialog, Dialog, Dot, Icon, IconButton, Input, Menu, Meta, type MenuItem, toast } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { errorMessage, lastPlayed, loaderIcon, loaderLabel, playTime, plural } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
 import { openInstanceTab } from "@/store/instanceTab";
 import type { Instance } from "@/types";
+import { instanceContext } from "./instanceActions";
 import s from "./instances.module.css";
 
 const ICON_PX = 128;
@@ -24,7 +25,7 @@ async function toIcon(file: File): Promise<string> {
 }
 
 export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOpen }: { instance: Instance; groups: string[]; onOpen(id: string): void }) {
-  const running = useLauncher((st) => st.snapshot?.running.includes(i.id) ?? false);
+  const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
   const starting = useLauncher((st) => st.busyId === i.id);
   const busy = useLauncher((st) => st.busyId !== null);
   const modCount = useLauncher((st) => st.snapshot?.modCounts[i.id] ?? 0);
@@ -47,9 +48,18 @@ export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOp
     if (name.trim() && name.trim() !== i.name) run(() => launcher.renameInstance(i.id, name));
   };
 
+  const management: MenuItem[] = [
+    { icon: "edit", label: "Rename", divide: true, onSelect: () => setEditing(true) },
+    { icon: "content_copy", label: "Duplicate", onSelect: () => run(() => launcher.copyInstance(i.id).then((c) => toast(`Copied as ${c.name}`, "info", "content_copy"))) },
+    { icon: "folder", label: "Move to group…", onSelect: () => setGrouping(true) },
+    ...(i.icon ? [{ icon: "hide_image", label: "Reset icon", onSelect: () => run(() => launcher.setInstanceIcon(i.id, "")) }] : []),
+    { icon: "delete", label: "Delete…", danger: true, divide: true, disabled: running || starting, onSelect: () => setConfirmDelete(true) },
+  ];
+
   return (
     // The name button stays the keyboard entry; this makes the rest of the card a click target too.
     <div
+      {...instanceContext(i, management)}
       className={cx(s.row, s.openable, "sheen")}
       onClick={(e) => !(e.target as Element).closest("button, input, label, dialog") && open()}
     >
@@ -116,11 +126,7 @@ export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOp
           items={[
             { icon: "folder_open", label: "Open folder", onSelect: () => run(() => launcher.openInstanceDir(i.id)) },
             ...(running ? [] : [{ icon: "article", label: "Logs", onSelect: () => openInstanceTab(i.id, "logs") }]),
-            { icon: "edit", label: "Rename", divide: true, onSelect: () => setEditing(true) },
-            { icon: "content_copy", label: "Duplicate", onSelect: () => run(() => launcher.copyInstance(i.id).then((c) => toast(`Copied as ${c.name}`, "info", "content_copy"))) },
-            { icon: "folder", label: "Move to group…", onSelect: () => setGrouping(true) },
-            ...(i.icon ? [{ icon: "hide_image", label: "Reset icon", onSelect: () => run(() => launcher.setInstanceIcon(i.id, "")) }] : []),
-            { icon: "delete", label: "Delete…", danger: true, divide: true, disabled: running, onSelect: () => setConfirmDelete(true) },
+            ...management,
           ]}
         />
       </div>
@@ -144,6 +150,11 @@ export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOp
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => {
           setConfirmDelete(false);
+          const state = useLauncher.getState();
+          if (state.busyId === i.id || state.isRunning(i.id)) {
+            toast("Stop the instance before deleting it", "critical");
+            return;
+          }
           run(() => launcher.deleteInstance(i.id).then(() => toast(`${i.name} deleted`, "info", "delete")));
         }}
       >

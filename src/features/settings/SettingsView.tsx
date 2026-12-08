@@ -1,3 +1,4 @@
+import { contextActions } from "@/components/ui/ContextMenu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -163,15 +164,21 @@ function SidebarItems() {
       <ul className={s.navList}>
         {items.map((n, i) => {
           const pinned = PINNED_VIEWS.includes(n.view);
+          const shown = pinned || !hidden.includes(n.view);
+          const toggle = (on: boolean) => save({ ...layout.sidebar, hidden: on ? hidden.filter((v) => v !== n.view) : [...hidden, n.view] });
           return (
-            <li key={n.view} className={s.navItem} {...drag(i)}>
+            <li key={n.view} className={s.navItem} {...drag(i)} {...contextActions(`${n.label} actions`, [
+              { icon: "arrow_upward", label: "Move up", disabled: i === 0, onSelect: () => reorder(i, i - 1) },
+              { icon: "arrow_downward", label: "Move down", disabled: i === items.length - 1, onSelect: () => reorder(i, i + 1) },
+              { icon: shown ? "visibility_off" : "visibility", label: shown ? "Hide section" : "Show section", disabled: pinned, onSelect: () => toggle(!shown) },
+            ])}>
               <Icon name="drag_indicator" className={s.grip} />
               <Icon name={n.icon} />
               <span className={s.grow}>{n.label}</span>
               <IconButton icon="arrow_upward" label={`Move ${n.label} up`} disabled={i === 0} onClick={() => reorder(i, i - 1)} />
               <IconButton icon="arrow_downward" label={`Move ${n.label} down`} disabled={i === items.length - 1} onClick={() => reorder(i, i + 1)} />
-              <Switch label={pinned ? `${n.label} is always shown` : `Show ${n.label}`} checked={pinned || !hidden.includes(n.view)} disabled={pinned}
-                onChange={(on) => save({ ...layout.sidebar, hidden: on ? hidden.filter((v) => v !== n.view) : [...hidden, n.view] })} />
+              <Switch label={pinned ? `${n.label} is always shown` : `Show ${n.label}`} checked={shown} disabled={pinned}
+                onChange={toggle} />
             </li>
           );
         })}

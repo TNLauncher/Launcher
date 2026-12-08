@@ -6,6 +6,7 @@ import { Banner, Button, ConfirmDialog, EmptyState, Icon, IconButton, Skeleton, 
 import { errorMessage, lastPlayed } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
 import type { Instance, World } from "@/types";
+import { backupWorld, worldContext } from "./worldActions";
 import s from "./worlds.module.css";
 
 /** The instance's `saves/` folder: play a world straight away, copy or delete it. */
@@ -28,7 +29,7 @@ export function Worlds({ instance }: { instance: Instance }) {
 
   const copy = (folder: string) => {
     setCopying(folder);
-    act(launcher.copyWorld(id, folder).then((name) => toast(`Copied as ${name}`, "info", "content_copy"))).finally(() => setCopying(null));
+    act(backupWorld(id, folder)).finally(() => setCopying(null));
   };
 
   return (
@@ -47,15 +48,18 @@ export function Worlds({ instance }: { instance: Instance }) {
       ) : (
         <div className={s.list}>
           {list.map((w) => (
-            <div key={w.folder} className={s.world}>
+            <div key={w.folder} className={s.world} {...worldContext(id, w.folder,
+              { icon: "content_copy", label: "Make a backup", disabled: !!copying, onSelect: () => copy(w.folder) },
+              { icon: "delete", label: "Delete…", divide: true, danger: true, disabled: running || busy, onSelect: () => setRemoving(w.folder) },
+            )}>
               <WorldIcon instanceId={id} world={w} />
               <div className={s.text}>
                 <strong>{w.folder}</strong>
                 <span>{lastPlayed(w.played)}</span>
               </div>
               <div className={s.actions}>
-                <IconButton icon="content_copy" label={`Copy ${w.folder}`} title="Make a copy (backup)" disabled={copying === w.folder} onClick={() => copy(w.folder)} />
-                <IconButton icon="delete" label={`Delete ${w.folder}`} variant="danger" disabled={running} onClick={() => setRemoving(w.folder)} />
+                <IconButton icon="content_copy" label={`Copy ${w.folder}`} title="Make a copy (backup)" disabled={!!copying} onClick={() => copy(w.folder)} />
+                <IconButton icon="delete" label={`Delete ${w.folder}`} variant="danger" disabled={running || busy} onClick={() => setRemoving(w.folder)} />
                 <Button icon="play_arrow" disabled={running || busy} title="Launch the game straight into this world (Minecraft 1.20+)" onClick={() => launch(id, w.folder)}>
                   Play
                 </Button>
@@ -72,7 +76,9 @@ export function Worlds({ instance }: { instance: Instance }) {
         danger
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing) act(launcher.deleteWorld(id, removing));
+          const state = useLauncher.getState();
+          if (state.isRunning(id) || state.busyId === id) toast("Stop the instance before deleting a world", "critical");
+          else if (removing) act(launcher.deleteWorld(id, removing));
           setRemoving(null);
         }}
       >

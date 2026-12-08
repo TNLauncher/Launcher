@@ -1,3 +1,4 @@
+import { contextActions } from "@/components/ui/ContextMenu";
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,6 +30,7 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
   const top = useRef<HTMLDivElement>(null);
   const favorites = useFavorites(source.id, "modpack");
   const favorite = favorites.ids.has(id);
+  const toggleFavorite = () => favorites.toggle(hit);
 
   useEffect(() => {
     top.current?.scrollIntoView({ block: "start" });
@@ -51,7 +53,9 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
   return (
     <div className={s.packPage} style={{ "--pack": packColor(hit.color) } as React.CSSProperties}>
       <div ref={top} />
-      <div className={s.packHero}>
+      <div className={s.packHero} {...contextActions(`${hit.title} actions`, [
+        { icon: "star", label: favorite ? "Remove from favorites" : "Add to favorites", onSelect: toggleFavorite },
+      ])}>
         {banner && <img className={s.packHeroBg} src={banner} alt="" />}
         <div className={s.packHeroInner}>
           <div className={s.packBar}>
@@ -64,7 +68,7 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
               fill={favorite}
               aria-pressed={favorite}
               label={favorite ? "Remove from favorites" : "Add to favorites"}
-              onClick={() => favorites.toggle(hit)}
+              onClick={toggleFavorite}
             />
           </div>
           <div className={s.packHeroMain}>
@@ -144,9 +148,16 @@ function InstallCard(p: {
   const navigate = useUi((st) => st.navigate);
   const installing = useInstalling(p.hit.id);
   const file = p.version && primaryFile(p.version);
+  function install() {
+    if (!p.version || installing) return;
+    startImport(p.source.id, p.hit, p.version);
+    navigate("instances");
+  }
 
   return (
-    <div className={s.sideCard}>
+    <div className={s.sideCard} {...(!p.error && contextActions(`${p.hit.title} installation`, [
+      { icon: "download", label: "Install selected version", disabled: !p.version || installing, onSelect: install },
+    ]))}>
       <h2>Create instance</h2>
       {p.error ? (
         <Banner message={`Could not load versions: ${p.error}`} onRetry={p.onRetry} />
@@ -196,10 +207,7 @@ function InstallCard(p: {
             className={s.installBtn}
             disabled={!p.version}
             loading={installing}
-            onClick={() => {
-              startImport(p.source.id, p.hit, p.version);
-              navigate("instances");
-            }}
+            onClick={install}
           >
             {installing ? "Installing…" : "Install"}
           </Button>

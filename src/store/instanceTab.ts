@@ -2,8 +2,7 @@
 import { create } from "zustand";
 import { useUi } from "./UiContext";
 
-/** `logs`, or `plugin:<id>:<tab>`, the key `InstanceContent` keeps plugin tabs under. */
-export type InstanceTabKey = "logs" | `plugin:${string}:${string}`;
+export type InstanceTabKey = "logs" | "worlds" | "screenshots" | "settings" | `plugin:${string}:${string}`;
 
 const useFocus = create<{ instance: string; tab: InstanceTabKey } | { instance: null; tab: null }>(() => ({ instance: null, tab: null }));
 

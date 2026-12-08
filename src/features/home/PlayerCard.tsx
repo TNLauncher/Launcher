@@ -1,3 +1,4 @@
+import { contextActions } from "@/components/ui/ContextMenu";
 import { lazy, Suspense } from "react";
 import { Button } from "@/components/ui";
 import { useSkin } from "@/features/profiles/Skin";
@@ -16,7 +17,9 @@ export function PlayerCard() {
   const skin = useSkin(account);
 
   return (
-    <div className={`${s.cell} ${s.player}`}>
+    <div className={`${s.cell} ${s.player}`} {...(loaded && contextActions("Profile actions", [
+      { icon: "manage_accounts", label: "Manage profiles", onSelect: () => navigate("profiles") },
+    ]))}>
       <div className={s.playerModel}>
         <Suspense fallback={null}>
           <SkinModel skin={skin} px={6} label={account ? `${account.name}'s skin` : "Default skin"} />

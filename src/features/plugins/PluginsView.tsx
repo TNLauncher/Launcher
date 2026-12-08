@@ -1,3 +1,4 @@
+import { contextActions } from "@/components/ui/ContextMenu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { sources, type PluginEntry, type StoreEntry } from "@/api/sources";
@@ -156,7 +157,11 @@ function PluginRow({ plugin: p, failure, update, onUpdate, onToggle, onRemove, o
 }) {
   const icon = p.pages[0]?.icon ?? p.instanceTabs[0]?.icon ?? p.widgets[0]?.icon ?? "extension";
   return (
-    <li className={cx(s.plugin, !p.enabled && s.off)}>
+    <li className={cx(s.plugin, !p.enabled && s.off)} {...contextActions(`${p.name} actions`, [
+      { icon: p.enabled ? "toggle_off" : "toggle_on", label: p.enabled ? "Disable" : "Enable", onSelect: () => onToggle(!p.enabled) },
+      ...(update ? [{ icon: "upgrade", label: "Update", onSelect: onUpdate }] : []),
+      ...(!p.bundled ? [{ icon: "delete", label: "Delete…", danger: true, divide: true, onSelect: onRemove }] : []),
+    ])}>
       <span className={s.tile}><Icon name={icon} fill={p.enabled} /></span>
       <div className={s.body}>
         <div className={s.title}>
@@ -216,8 +221,12 @@ function PluginStore({ installed, onInstalled, onError }: {
           const m = e.manifest;
           const have = installed.find((p) => p.id === m.id);
           const icon = m.contributes.pages[0]?.icon ?? m.contributes.instanceTabs[0]?.icon ?? m.contributes.widgets[0]?.icon ?? m.contributes.runtime?.icon ?? "extension";
+          const canInstall = !have?.bundled && (!have || isNewer(m.version, have.version));
+          const ask = () => setAsking(e);
           return (
-            <li key={m.id} className={s.plugin}>
+            <li key={m.id} className={s.plugin} {...(canInstall && contextActions(`${m.name} actions`, [
+              { icon: have ? "upgrade" : "download", label: have ? "Update" : "Install", disabled: !!busy, onSelect: ask },
+            ]))}>
               <span className={s.tile}><Icon name={icon} /></span>
               <div className={s.body}>
                 <div className={s.title}>
@@ -238,7 +247,7 @@ function PluginStore({ installed, onInstalled, onError }: {
                 ) : have && !isNewer(m.version, have.version) ? (
                   <Button icon="check" disabled>Installed</Button>
                 ) : (
-                  <Button variant="primary" icon={have ? "upgrade" : "download"} loading={busy === m.id} disabled={!!busy} onClick={() => setAsking(e)}>
+                  <Button variant="primary" icon={have ? "upgrade" : "download"} loading={busy === m.id} disabled={!!busy} onClick={ask}>
                     {have ? "Update" : "Install"}
                   </Button>
                 )}

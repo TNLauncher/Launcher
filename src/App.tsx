@@ -4,6 +4,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Titlebar } from "@/components/layout/Titlebar";
+import { ContextMenu } from "@/components/ui/ContextMenu";
 import { Toaster } from "@/components/ui/Toast";
 import { ManualDownloadsDialog } from "@/features/modpacks/ManualDownloadsDialog";
 import { PluginHost } from "@/plugins/PluginHost";
@@ -56,6 +57,7 @@ function Shell() {
         </ErrorBoundary>
       </main>
       <PluginHost />
+      <ContextMenu route={key} />
       <Toaster />
       <NewInstanceModal />
       <ManualDownloadsDialog />

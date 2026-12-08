@@ -1,3 +1,5 @@
+import { contextActions } from "@/components/ui/ContextMenu";
+import { copyText } from "@/lib/clipboard";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { launcher } from "@/api/launcher";
@@ -19,7 +21,22 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
   const list = shots.data ?? [];
   const index = list.findIndex((sh) => sh.file === open);
   const current = list[index];
-  const step = (by: number) => list.length && setOpen(list[(index + by + list.length) % list.length].file);
+  const step = (by: number) => {
+    if (list.length) setOpen(list[(index + by + list.length) % list.length].file);
+  };
+
+  const openFolder = () => launcher.openInstanceDir(instanceId, "screenshots").catch((e) => setError(errorMessage(e)));
+  const fileActions = (file: string) => [
+    { icon: "content_copy", label: "Copy file name", onSelect: () => copyText(file) },
+    { icon: "folder_open", label: "Open screenshots folder", onSelect: openFolder },
+    { icon: "delete", label: "Delete…", danger: true, divide: true, onSelect: () => setRemoving(file) },
+  ];
+
+  const viewerActions = current && contextActions(`${current.file} actions`, [
+    { icon: "chevron_left", label: "Previous", disabled: list.length < 2, onSelect: () => step(-1) },
+    { icon: "chevron_right", label: "Next", disabled: list.length < 2, onSelect: () => step(1) },
+    ...fileActions(current.file),
+  ]);
 
   const remove = (file: string) =>
     launcher
@@ -27,7 +44,10 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
       .then(() => {
         setError("");
         // Show the next one instead of closing; close when it was the last.
-        setOpen(list.length > 1 ? list[(index + 1) % list.length].file : null);
+        setOpen((shown) => {
+          if (shown !== file) return shown;
+          return list.length > 1 ? list[(index + 1) % list.length].file : null;
+        });
       })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => shots.refetch());
@@ -37,7 +57,7 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
       <div className={s.head}>
         <h3>Screenshots</h3>
         {shots.data && <span className="mono">{list.length}</span>}
-        <IconButton icon="folder_open" label="Open screenshots folder" className={s.folder} onClick={() => launcher.openInstanceDir(instanceId, "screenshots").catch((e) => setError(errorMessage(e)))} />
+        <IconButton icon="folder_open" label="Open screenshots folder" className={s.folder} onClick={openFolder} />
       </div>
       {(error || shots.error) && <Banner message={error || errorMessage(shots.error)} onDismiss={() => setError("")} />}
 
@@ -50,7 +70,10 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
       ) : (
         <div className={s.grid}>
           {list.map((sh) => (
-            <Thumb key={sh.file} instanceId={instanceId} shot={sh} onOpen={() => setOpen(sh.file)} />
+            <Thumb key={sh.file} instanceId={instanceId} shot={sh} onOpen={() => setOpen(sh.file)} actions={contextActions(`${sh.file} actions`, [
+              { icon: "visibility", label: "View", onSelect: () => setOpen(sh.file) },
+              ...fileActions(sh.file),
+            ])} />
           ))}
         </div>
       )}
@@ -60,7 +83,9 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
         onClose={() => setOpen(null)}
         className={s.viewer}
         aria-label="Screenshot viewer"
+        {...viewerActions}
         onKeyDown={(e) => {
+          viewerActions?.onKeyDown(e);
           if (e.key === "ArrowLeft") step(-1);
           if (e.key === "ArrowRight") step(1);
         }}
@@ -103,10 +128,10 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
 
 // Fetched only near the viewport: each one is a full-size PNG over IPC, a big folder would load them all at once.
 // shortcut: full-size PNGs as thumbnails; generate small ones in Rust if big folders still feel slow.
-function Thumb({ instanceId, shot, onOpen }: { instanceId: string; shot: Screenshot; onOpen(): void }) {
+function Thumb({ instanceId, shot, onOpen, actions }: { instanceId: string; shot: Screenshot; onOpen(): void; actions: ReturnType<typeof contextActions> }) {
   const [ref, seen] = useInView<HTMLButtonElement>();
   return (
-    <button ref={ref} type="button" className={s.thumb} title={`${shot.file} · ${taken(shot)}`} onClick={onOpen}>
+    <button ref={ref} type="button" className={s.thumb} {...actions} title={`${shot.file} · ${taken(shot)}`} onClick={onOpen}>
       {seen && <Shot instanceId={instanceId} file={shot.file} />}
     </button>
   );

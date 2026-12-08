@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { launcher } from "@/api/launcher";
 import { Button, EmptyState, IconButton, SectionHead, Skeleton } from "@/components/ui";
+import { backupWorld, worldContext } from "@/features/worlds/worldActions";
 import { WorldIcon } from "@/features/worlds/Worlds";
 import { lastPlayed } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
-import { useUi } from "@/store/UiContext";
+import { openInstanceTab } from "@/store/instanceTab";
 import type { Instance } from "@/types";
 import s from "./home.module.css";
 
@@ -15,7 +17,7 @@ export function RecentWorlds({ inst }: { inst: Instance }) {
   const worlds = useQuery({ queryKey: ["worlds", inst.id], queryFn: () => launcher.listWorlds(inst.id) });
   const launch = useLauncher((st) => st.launch);
   const blocked = useLauncher((st) => st.busyId !== null || (st.snapshot?.running.includes(inst.id) ?? false));
-  const navigate = useUi((st) => st.navigate);
+  const [copying, setCopying] = useState(false);
   const list = worlds.data ?? [];
 
   return (
@@ -23,7 +25,7 @@ export function RecentWorlds({ inst }: { inst: Instance }) {
       <SectionHead
         title="Worlds"
         action={list.length > SHOWN && (
-          <Button variant="link" onClick={() => navigate("instances", { instance: inst.id })}>All {list.length}</Button>
+          <Button variant="link" onClick={() => openInstanceTab(inst.id, "worlds")}>All {list.length}</Button>
         )}
       />
       {!worlds.data ? (
@@ -33,7 +35,13 @@ export function RecentWorlds({ inst }: { inst: Instance }) {
       ) : (
         <div className={s.worlds}>
           {list.slice(0, SHOWN).map((w) => (
-            <div key={w.folder} className={s.world}>
+            <div key={w.folder} className={s.world} {...worldContext(inst.id, w.folder, {
+              icon: "content_copy", label: "Make a backup", disabled: copying, onSelect: async () => {
+                setCopying(true);
+                try { await backupWorld(inst.id, w.folder); }
+                finally { setCopying(false); await worlds.refetch(); }
+              },
+            })}>
               <WorldIcon instanceId={inst.id} world={w} />
               <div className={s.worldText}>
                 <strong>{w.folder}</strong>

@@ -14,12 +14,13 @@ import { useUi } from "@/store/UiContext";
 import { useBackLabel } from "@/components/layout/Sidebar";
 import type { Instance } from "@/types";
 // The page reuses the modpack hero.
+import { instanceContext } from "./instanceActions";
 import s from "@/features/modpacks/modpacks.module.css";
 
 /** One instance: header with launch, then its mods, resource packs and shaders. */
 export function InstancePage({ instance: i, onBack }: { instance: Instance; onBack(): void }) {
   const launch = useLauncher((st) => st.launch);
-  const running = useLauncher((st) => st.snapshot?.running.includes(i.id) ?? false);
+  const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
   const starting = useLauncher((st) => st.busyId === i.id);
   const busy = useLauncher((st) => st.busyId !== null);
   const contentDetailOpen = useUi((st) => st.route.content?.instanceId === i.id);
@@ -35,7 +36,7 @@ export function InstancePage({ instance: i, onBack }: { instance: Instance; onBa
 
   return (
     <div className={cx(s.packPage, s.instancePage)} style={color != null ? ({ "--pack": `#${color.toString(16).padStart(6, "0")}` } as React.CSSProperties) : undefined}>
-      <div className={s.packHero} hidden={contentDetailOpen}>
+      <div className={s.packHero} hidden={contentDetailOpen} {...instanceContext(i)}>
         {banner && <img className={s.packHeroBg} src={banner} alt="" />}
         <div className={s.packHeroInner}>
           <Button variant="overlay" size="sm" icon="arrow_back" className={s.packBack} onClick={onBack}>

@@ -1,3 +1,5 @@
+import { contextActions } from "@/components/ui/ContextMenu";
+import { copyText } from "@/lib/clipboard";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
@@ -331,7 +333,8 @@ function InstalledPane({
         danger
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing) act(launcher.deleteContent(instance.id, kind, removing.file));
+          if (useLauncher.getState().isRunning(instance.id)) toast("Close the game to change installed content", "critical");
+          else if (removing) act(launcher.deleteContent(instance.id, kind, removing.file));
           setRemoving(null);
         }}
       >
@@ -376,7 +379,19 @@ const ContentRow = memo(function ContentRow({ item: i, instanceId, kind, sourceI
     });
   };
   return (
-    <div className={cx(s.citem, !i.enabled && s.off)}>
+    <div className={cx(s.citem, !i.enabled && s.off)} tabIndex={canOpen ? undefined : 0}
+      {...contextActions(`${label(i)} actions`, () => {
+        const running = () => useLauncher.getState().isRunning(instanceId);
+        return [
+          ...(canOpen ? [{ icon: "open_in_new", label: "Open project", onSelect: openDetail }] : []),
+          { icon: i.enabled ? "toggle_off" : "toggle_on", label: i.enabled ? "Disable" : "Enable",
+            disabled: busy || running(), onSelect: () => { if (!running()) return onToggle(i); } },
+          ...(i.hasUpdate && i.latestVersion ? [{ icon: "upgrade", label: "Update", disabled: busy || running(),
+            onSelect: () => { if (!running()) return onUpdate(i); } }] : []),
+          { icon: "content_copy", label: "Copy file name", onSelect: () => copyText(i.file) },
+          { icon: "delete", label: "Remove…", danger: true, divide: true, disabled: busy || running(), onSelect: () => onRemove(i) },
+        ];
+      })}>
       {canOpen ? (
         <button type="button" className={s.citemMainBtn} onClick={openDetail} title={`Open ${label(i)} page`}>
           <ItemIcon item={i} instanceId={instanceId} kind={kind} />
@@ -600,7 +615,12 @@ const ResultCard = memo(function ResultCard(p: {
   const { hit, icon, state, favorite, onOpen, onInstall, onFavorite } = p;
   const failed = typeof state === "object";
   return (
-    <div className={s.cresult}>
+    <div className={s.cresult} {...contextActions(`${hit.title} actions`, [
+      { icon: "open_in_new", label: "Open details", onSelect: () => onOpen(hit) },
+      ...(state === "installed" ? [] : [{ icon: failed ? "refresh" : "download", label: failed ? "Retry" : "Install",
+        disabled: state === "installing", onSelect: () => onInstall(hit.id) }]),
+      { icon: "star", label: favorite ? "Remove from favorites" : "Add to favorites", onSelect: () => onFavorite(hit) },
+    ])}>
       <button type="button" className={s.cresultMainBtn} onClick={() => onOpen(hit)}>
         <span className={cx(s.citemIcon, s.big)}>{hit.iconUrl ? <img src={hit.iconUrl} alt="" loading="lazy" /> : <Icon name={icon} />}</span>
         <div className={s.citemText}>

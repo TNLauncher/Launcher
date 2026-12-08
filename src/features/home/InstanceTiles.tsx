@@ -4,6 +4,7 @@ import { cx } from "@/lib/cx";
 import { loaderIcon, loaderName } from "@/lib/format";
 import { useLauncher, useRecentInstances, useSelectedInstance } from "@/store/LauncherContext";
 import { useUi } from "@/store/UiContext";
+import { instanceContext } from "@/features/instances/instanceActions";
 import s from "./home.module.css";
 
 export function InstanceTiles() {
@@ -26,7 +27,8 @@ export function InstanceTiles() {
       />
       <div className={cx(s.tiles, picked && s.picked)}>
         {recent.slice(0, 3).map((i) => (
-          <button key={i.id} className={cx(s.tile, "sheen")} aria-pressed={i.id === selected?.id} onClick={() => select(i.id)}>
+          <button key={i.id} className={cx(s.tile, "sheen")} aria-pressed={i.id === selected?.id} onClick={() => select(i.id)}
+            {...instanceContext(i, i.id === selected?.id ? [] : [{ icon: "check", label: "Select instance", divide: true, onSelect: () => select(i.id) }])}>
             <span className={s.tileIcon}>{i.icon ? <img src={i.icon} alt="" /> : <Icon name={loaderIcon(i)} />}</span>
             <span className={s.tileText}>
               <span className={s.tileName}>{i.name}</span>

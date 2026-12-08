@@ -71,11 +71,13 @@ export function Select<T extends string>({ value, options, onChange, label, plac
     const close = () => setOpen(false);
     addEventListener("pointerdown", outside, true);
     addEventListener("scroll", scrolled, true);
+    addEventListener("launcher-context-open", close);
     addEventListener("resize", close);
     addEventListener("blur", close);
     return () => {
       removeEventListener("pointerdown", outside, true);
       removeEventListener("scroll", scrolled, true);
+      removeEventListener("launcher-context-open", close);
       removeEventListener("resize", close);
       removeEventListener("blur", close);
     };

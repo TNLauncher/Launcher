@@ -1,3 +1,4 @@
+import { contextActions } from "@/components/ui/ContextMenu";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { getVersions } from "@/api/mojang";
@@ -145,7 +146,7 @@ function Catalog({ source }: { source: SourceInfo }) {
         {favOnly ? (
           <div className={s.packsList}>
             {favorites.hits.length ? (
-              favorites.hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} />)
+              favorites.hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} favorite={favorites.ids.has(h.id)} onFavorite={favorites.toggle} />)
             ) : (
               <EmptyState icon="star">No favorite modpacks yet. Open one and star it.</EmptyState>
             )}
@@ -174,7 +175,7 @@ function Catalog({ source }: { source: SourceInfo }) {
                   No modpacks match these filters.
                 </EmptyState>
               ) : (
-                hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} />)
+                hits.map((h) => <PackRow key={h.id} hit={h} categoryLabel={categoryLabel} onOpen={setOpen} favorite={favorites.ids.has(h.id)} onFavorite={favorites.toggle} />)
               )}
               <div ref={sentinel} />
               {isFetchingNextPage && <Skeleton height={124} />}
@@ -187,13 +188,17 @@ function Catalog({ source }: { source: SourceInfo }) {
   );
 }
 
-const PackRow = memo(function PackRow({ hit: h, categoryLabel, onOpen }: { hit: Hit; categoryLabel: Record<string, string>; onOpen(h: Hit): void }) {
+const PackRow = memo(function PackRow({ hit: h, categoryLabel, onOpen, favorite, onFavorite }: { hit: Hit; categoryLabel: Record<string, string>; onOpen(h: Hit): void; favorite: boolean; onFavorite(h: Hit): void }) {
   const installing = useInstalling(h.id);
   const loaders = PACK_LOADERS.filter((l) => h.categories.includes(l));
   const cats = h.categories.filter((c) => c in categoryLabel);
   const mc = h.gameVersions.length > 1 ? `${h.gameVersions[0]} – ${h.gameVersions.at(-1)}` : h.gameVersions[0];
   return (
-    <button className={cx(s.packRow, "sheen")} onClick={() => onOpen(h)} style={{ "--pack": packColor(h.color) } as React.CSSProperties}>
+    <button className={cx(s.packRow, "sheen")} onClick={() => onOpen(h)} style={{ "--pack": packColor(h.color) } as React.CSSProperties}
+      {...contextActions(`${h.title} actions`, [
+        { icon: "open_in_new", label: "Open details", onSelect: () => onOpen(h) },
+        { icon: "star", label: favorite ? "Remove from favorites" : "Add to favorites", onSelect: () => onFavorite(h) },
+      ])}>
       <div className={s.packThumb}>
         {h.bannerUrl ? <img src={h.bannerUrl} alt="" loading="lazy" /> : h.iconUrl && <img className={s.blur} src={h.iconUrl} alt="" loading="lazy" />}
       </div>

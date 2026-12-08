@@ -1,3 +1,6 @@
+import { contextActions, useContextMenuIn } from "@/components/ui/ContextMenu";
+import type { MenuItem } from "@/components/ui/Menu";
+import { copyText } from "@/lib/clipboard";
 import { useQuery } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { launcher } from "@/api/launcher";
@@ -69,24 +72,33 @@ export function Logs({ instanceId }: { instanceId: string }) {
         <ul className={s.sources}>
           {(["log", "crash"] as const).map((kind) =>
             kind === "crash" && !rows.crash.length ? null : (
-              <Source key={kind} kind={kind} lines={rows[kind].length} selected={selected === kind} onSelect={() => setPicked(kind)} />
+              <Source key={kind} kind={kind} rows={rows[kind]} selected={selected === kind} onSelect={() => setPicked(kind)} />
             )
           )}
         </ul>
       </section>
-      <Preview key={selected} title={SOURCES[selected].label} rows={rows[selected]} rev={rev} error={selected === "log" ? loadError : ""} />
+      <Preview key={selected} title={SOURCES[selected].label} rows={rows[selected]} error={selected === "log" ? loadError : ""} />
     </div>
   );
 }
 
-interface SourceProps { kind: Kind; lines: number; selected: boolean; onSelect(): void }
+interface SourceProps { kind: Kind; rows: Row[]; selected: boolean; onSelect(): void }
 
-function Source({ kind, lines, selected, onSelect }: SourceProps) {
+function Source({ kind, rows, selected, onSelect }: SourceProps) {
+  const lines = rows.length;
   const { label, icon } = SOURCES[kind];
   const meta = kind === "log" ? (lines ? `Last session · ${lines.toLocaleString()} lines` : "Nothing yet: launch the game first") : `From the last crash · ${lines.toLocaleString()} lines`;
+  const actions = contextActions(`${label} actions`, [
+    { icon: "description", label: kind === "log" ? "Open log" : "Open crash report", onSelect },
+    { icon: "content_copy", label: "Copy all", disabled: !lines, onSelect: () => copyText(logText(rows)) },
+  ]);
   return (
     <li className={cx(s.source, s[kind])} tabIndex={0} aria-current={selected} title={`Preview the ${label.toLowerCase()}`} onClick={onSelect}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect())}>
+      {...actions}
+      onKeyDown={(e) => {
+        actions.onKeyDown(e);
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); }
+      }}>
       <span className={s.mark} aria-hidden="true"><Icon name={icon} /></span>
       <div className={s.text}>
         <b>{label}</b>
@@ -96,22 +108,32 @@ function Source({ kind, lines, selected, onSelect }: SourceProps) {
   );
 }
 
-function Preview({ title, rows, rev, error }: { title: string; rows: Row[]; rev: number; error: string }) {
+const logText = (rows: Row[]) => rows.map((row) => row.raw).join("\n");
+
+function Preview({ title, rows, error }: { title: string; rows: Row[]; error: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const scroller = useRef<HTMLDivElement>(null);
+  const menuOpen = useContextMenuIn(scroller);
   const counts = useMemo(() => ({ all: rows.length, warn: rows.filter((r) => r.level === "warn").length, error: rows.filter((r) => r.level === "error").length }), [rows]);
   const active = filter !== "all" && !counts[filter] ? "all" : filter;
-  const matching = active === "all" ? rows : rows.filter((r) => r.level === active);
-  const shown = matching.slice(-SHOWN);
+  const liveDisplay = useMemo(() => {
+    const matching = active === "all" ? rows : rows.filter((r) => r.level === active);
+    return { shown: matching.slice(-SHOWN), count: matching.length };
+  }, [active, rows]);
+  const lastDisplay = useRef(liveDisplay);
+  const display = menuOpen ? lastDisplay.current : liveDisplay;
+  const { shown, count } = display;
 
-  // The end of a log is where it broke; live output keeps it there only while the reader hasn't scrolled up.
+  // Hold the visible lines steady so the live tail cannot move the row under an open menu.
   const stick = useRef(true);
   const stuckFilter = useRef(active);
   useLayoutEffect(() => {
     const el = scroller.current;
+    if (menuOpen) return;
+    lastDisplay.current = display;
     if (stuckFilter.current !== active) (stuckFilter.current = active), (stick.current = true);
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [rev, active, rows]);
+  }, [display, menuOpen, active]);
 
   return (
     <section className={cx(s.pane, s.viewer)} aria-label={title}>
@@ -127,10 +149,26 @@ function Preview({ title, rows, rev, error }: { title: string; rows: Row[]; rev:
       </header>
       {error && <p className={s.loadError}>Could not read the last log: {error}</p>}
       {rows.length ? (
-        <div className={cx(s.lines, "selectable")} ref={scroller} role="log" tabIndex={0}
+        <div className={cx(s.lines, "selectable")} ref={scroller} role="log" tabIndex={0} data-log-context
+          {...contextActions(`${title} actions`, (target) => {
+            const items: MenuItem[] = [];
+            const selection = getSelection();
+            if (selection?.anchorNode && selection.focusNode && scroller.current?.contains(selection.anchorNode) &&
+              scroller.current.contains(selection.focusNode) && !selection.isCollapsed) {
+              const text = selection.toString();
+              items.push({ icon: "content_copy", label: "Copy selection", onSelect: () => copyText(text) });
+            }
+            const line = target instanceof Element ? target.closest<HTMLElement>("[data-line]") : null;
+            const row = line && rows.find((row) => row.n === Number(line.dataset.line));
+            if (row) items.push({ icon: "content_copy", label: "Copy line", onSelect: () => copyText(row.raw) });
+            return [...items,
+              { icon: "content_copy", label: "Copy visible lines", onSelect: () => copyText(logText(shown)) },
+              { icon: "content_copy", label: "Copy all", onSelect: () => copyText(logText(rows)) },
+            ];
+          })}
           onScroll={(e) => (stick.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
-          {shown.length < matching.length && (
-            <p className={s.logNote}>Showing the last {shown.length.toLocaleString()} of {matching.length.toLocaleString()} lines.</p>
+          {shown.length < count && (
+            <p className={s.logNote}>Showing the last {shown.length.toLocaleString()} of {count.toLocaleString()} lines.</p>
           )}
           {shown.map((r) => <Line key={r.n} {...r} />)}
         </div>
@@ -144,7 +182,7 @@ function Preview({ title, rows, rev, error }: { title: string; rows: Row[]; rev:
 // Memoized: a log line never changes, so live output renders only the new lines.
 const Line = memo(function Line({ n, raw, level }: Row) {
   return (
-    <div className={cx(s.ln, s[level])}>
+    <div className={cx(s.ln, s[level])} data-line={n}>
       <span>{n}</span>
       <span>{raw || " "}</span>
     </div>
