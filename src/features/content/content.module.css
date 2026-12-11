@@ -91,6 +91,8 @@ fieldset.cpane-list:disabled .citem-actions { opacity: 0.5; }
 .update-callout-text { display: flex; flex-direction: column; gap: var(--space-unit); min-width: 0; }
 .update-callout-text b { font-size: 12px; font-weight: 600; color: var(--fg); }
 .update-callout-text span { font-size: 11px; color: var(--link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manual-note { overflow-wrap: anywhere; }
+.manual-actions { display: flex; flex-wrap: wrap; gap: var(--space-sibling); }
 
 .installed-controls {
   display: flex; flex-direction: column; gap: var(--space-content); padding-top: var(--space-content); border-top: 1px solid var(--card-border);

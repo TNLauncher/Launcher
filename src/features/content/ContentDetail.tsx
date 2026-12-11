@@ -181,10 +181,12 @@ export function ContentDetail({
 
         <aside className={s.packSide}>
           <ManageCard
+            key={`${source.id}:${instance.id}:${kind}:${id}`}
             source={source}
             kind={kind}
             projectId={id}
             projectTitle={title}
+            projectUrl={project.data?.links[0]?.url}
             instance={instance}
             content={content}
             installedItem={installedItem}
@@ -200,6 +202,7 @@ export function ContentDetail({
               source={source}
               instance={instance}
               version={selectedVersion}
+              manual={primaryFile(selectedVersion)?.url === ""}
               installedProjects={content.installedProjects}
               onOpenProject={onOpenProject}
             />
@@ -216,6 +219,7 @@ function ManageCard(p: {
   kind: ContentKind;
   projectId: string;
   projectTitle: string;
+  projectUrl?: string;
   instance: Instance;
   content: ReturnType<typeof useContent>;
   installedItem?: ContentItem;
@@ -244,13 +248,35 @@ function ManageCard(p: {
         selectedVersion.files.some((f) => f.filename === installedItem.file.replace(/\.disabled$/, "")));
 
   const file = selectedVersion && primaryFile(selectedVersion);
+  const manual = file?.url === "" && !isSelectedInstalled;
+  const latestNeedsManualDownload = latest && primaryFile(latest)?.url === "";
+  const curseForgeProject = source.id === "curseforge"
+    ? p.projectUrl?.match(/^(https:\/\/(?:www\.)?curseforge\.com\/minecraft\/[^/?#\\]+\/[^/?#\\]+)\/?(?:[?#].*)?$/i)?.[1]
+    : undefined;
+  const filePage = curseForgeProject && selectedVersion && /^\d+$/.test(selectedVersion.id)
+    ? `${curseForgeProject}/files/${selectedVersion.id}`
+    : undefined;
+  const downloadPage = filePage ?? curseForgeProject ?? (source.id !== "curseforge" && /^https?:\/\//i.test(p.projectUrl ?? "") ? p.projectUrl : undefined);
+  const folder = CONTENT_KINDS[kind].folder;
   const itemBusy = busy || (installedItem ? content.busyFiles.has(installedItem.file) : false);
 
-  const handleInstallOrSwitch = async () => {
-    if (!selectedVersion || running) return;
+  useEffect(() => setActionError(""), [selectedVersion?.id]);
+
+  const runAction = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setActionError("");
     try {
+      await action();
+    } catch (e) {
+      setActionError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInstallOrSwitch = () => {
+    if (!selectedVersion || running) return;
+    return runAction(async () => {
       if (installedItem) {
         await content.switchVersion(installedItem, selectedVersion.id);
         toast(`Switched ${projectTitle} to ${selectedVersion.number}`);
@@ -262,26 +288,20 @@ function ManageCard(p: {
         refresh();
         toast(`Installed ${projectTitle} ${selectedVersion.number}`);
       }
-    } catch (e) {
-      setActionError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleUpdateLatest = async () => {
+  const handleUpdateLatest = () => {
     if (!installedItem || !latest || running) return;
-    setBusy(true);
-    setActionError("");
-    try {
+    if (latestNeedsManualDownload) {
+      onSelectVersion(latest.id);
+      return;
+    }
+    return runAction(async () => {
       await content.updateItem(installedItem);
       onSelectVersion(latest.id);
       toast(`Updated ${projectTitle} to ${latest.number}`);
-    } catch (e) {
-      setActionError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleToggle = async () => {
@@ -315,7 +335,7 @@ function ManageCard(p: {
         </p>
       ) : (
         <>
-          {installedItem?.hasUpdate && latest && (
+          {installedItem?.hasUpdate && latest && (!latestNeedsManualDownload || selectedVersion?.id !== latest.id) && (
             <div className={cs.updateCallout}>
               <div className={cs.updateCalloutText}>
                 <b>Update available</b>
@@ -331,7 +351,7 @@ function ManageCard(p: {
                 disabled={running}
                 onClick={handleUpdateLatest}
               >
-                Update
+                {latestNeedsManualDownload ? "View update" : "Update"}
               </Button>
             </div>
           )}
@@ -387,23 +407,53 @@ function ManageCard(p: {
             </p>
           )}
 
-          {actionError && <Banner message={actionError} onDismiss={() => setActionError("")} />}
+          {(actionError || (manual && content.error)) && (
+            <Banner message={actionError || errorMessage(content.error)} onDismiss={actionError ? () => setActionError("") : undefined} />
+          )}
 
-          <Button
-            variant={isSelectedInstalled ? "default" : "primary"}
-            size="lg"
-            icon={isSelectedInstalled ? "check" : installedItem ? "swap_horiz" : "download"}
-            className={s.installBtn}
-            disabled={!selectedVersion || isSelectedInstalled || running}
-            loading={itemBusy}
-            onClick={handleInstallOrSwitch}
-          >
-            {isSelectedInstalled
-              ? `Installed (${selectedVersion?.number})`
-              : installedItem
-                ? `Switch to ${selectedVersion?.number}`
-                : `Install ${selectedVersion?.number ?? ""}`}
-          </Button>
+          {manual ? (
+            <>
+              <p className={cx(s.note, cs.manualNote)}>
+                Download <strong className="mono">{file.filename}</strong> in your browser.
+                {installedItem && <> Then move <strong className="mono">{installedItem.file}</strong> out of <strong>{folder}</strong> as a backup.</>}
+                {" "}Copy the downloaded file into <strong>{folder}</strong>{installedItem?.file.endsWith(".disabled") && (
+                  <> with <code>.disabled</code> appended to its name</>
+                )}, then select Refresh.
+              </p>
+              {downloadPage && (
+                <Button variant="primary" size="lg" icon="open_in_new" disabled={itemBusy} onClick={() => runAction(() => openUrl(downloadPage))}>
+                  {filePage ? "Open file page" : "Open project page"}
+                </Button>
+              )}
+              <div className={cs.manualActions}>
+                <Button size="sm" icon="folder_open" disabled={running || itemBusy} onClick={() => runAction(() => launcher.openInstanceDir(instance.id, folder))}>
+                  Open folder
+                </Button>
+                <Button size="sm" icon="refresh" loading={itemBusy || content.identifying} onClick={() => runAction(async () => {
+                  await content.reload();
+                  await refresh();
+                })}>
+                  Refresh
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Button
+              variant={isSelectedInstalled ? "default" : "primary"}
+              size="lg"
+              icon={isSelectedInstalled ? "check" : installedItem ? "swap_horiz" : "download"}
+              className={s.installBtn}
+              disabled={!selectedVersion || isSelectedInstalled || running}
+              loading={itemBusy}
+              onClick={handleInstallOrSwitch}
+            >
+              {isSelectedInstalled
+                ? `Installed (${selectedVersion?.number})`
+                : installedItem
+                  ? `Switch to ${selectedVersion?.number}`
+                  : `Install ${selectedVersion?.number ?? ""}`}
+            </Button>
+          )}
 
           {installedItem && (
             <div className={cs.installedControls}>
@@ -461,12 +511,14 @@ function DependenciesCard({
   source,
   instance,
   version,
+  manual,
   installedProjects,
   onOpenProject,
 }: {
   source: SourceInfo;
   instance: Instance;
   version: Version;
+  manual: boolean;
   installedProjects: Set<string>;
   onOpenProject?(target: ContentTarget): void;
 }) {
@@ -506,7 +558,7 @@ function DependenciesCard({
               <span className={s.packIcon}>{d.iconUrl ? <img src={d.iconUrl} alt="" loading="lazy" /> : <Icon name="extension" />}</span>
               <span className={cs.depText}>
                 <b>{d.title}</b>
-                <span>{isInstalled ? "Installed" : "Installed automatically"}</span>
+                <span>{isInstalled ? "Installed" : manual ? "Needs installation" : "Installed automatically"}</span>
               </span>
               {isInstalled && <Icon name="check_circle" fill className={cs.depCheck} />}
             </button>
