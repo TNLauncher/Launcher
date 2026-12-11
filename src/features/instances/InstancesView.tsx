@@ -2,7 +2,7 @@ import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import { View } from "@/components/layout/View";
 import { sources } from "@/api/sources";
-import { Banner, Button, Chip, EmptyState, Icon, IconButton, Meta, Pill, PillGroup, ProgressBar, SearchInput, Select } from "@/components/ui";
+import { Banner, Button, Chip, EmptyState, Icon, IconButton, Loading, Meta, Pill, PillGroup, ProgressBar, SearchInput, Select } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { LOADERS, recency } from "@/lib/format";
 import { imports as importStore, useImportProgress, useImports, type PendingImport } from "@/store/imports";
@@ -79,12 +79,12 @@ export function InstancesView() {
   return (
     <View>
       {opened && (
-        <Suspense>
+        <Suspense fallback={<Loading>Loading instance…</Loading>}>
           <InstancePage instance={opened} onBack={back} />
         </Suspense>
       )}
       <div className={s.page} hidden={!!opened} onPointerOver={loadPage} onFocus={loadPage}>
-        {error && <Banner message={error.message} onRetry={() => launch(error.id)} onDismiss={clearError} />}
+        {error && <Banner message={error.message} onRetry={() => launch(error.id, error.world)} onDismiss={clearError} />}
         <div className={s.toolbar}>
           <div className={s.toolbarLeft}>
             <SearchInput className={s.search} label="Filter instances" value={query} onChange={setQuery} />
@@ -179,7 +179,7 @@ function ImportRow({ pending: p }: { pending: PendingImport }) {
             <Meta small className={s.error} items={[p.error]} />
           ) : (
             <div className={s.importProgress}>
-              <ProgressBar value={total ? pct / 100 : undefined} />
+              <ProgressBar label="Installation progress" value={total ? pct / 100 : undefined} />
               <Meta small className="mono" items={[total ? `${done} / ${total} files` : "Preparing…"]} />
             </div>
           )}

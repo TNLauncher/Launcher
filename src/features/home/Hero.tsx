@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { launcher } from "@/api/launcher";
 import { sources } from "@/api/sources";
@@ -50,13 +51,16 @@ function Stage({ inst }: { inst: Instance }) {
   // Same key as the instance page, so the cover is shared from cache.
   const pack = useQuery({ queryKey: ["project", ref?.source, ref?.project], queryFn: () => sources.project(ref!.source, ref!.project), enabled: !!ref && sourceOn });
   const cover = pack.data?.gallery.find((g) => g.featured)?.url ?? pack.data?.gallery[0]?.url;
+  const [failedShot, setFailedShot] = useState<string>();
+  const [failedCover, setFailedCover] = useState<string>();
   // Hold the frame empty until we know what is there, so the bundled scene never flashes first.
-  const waiting = shots.isPending || (newest && !shots.isError) || pack.isLoading;
-  const bg = shot ?? (waiting ? null : (cover ?? hero));
+  const waiting = shots.isPending || shot === undefined || pack.isLoading;
+  const fallback = cover && cover !== failedCover ? cover : hero;
+  const bg = shot && shot !== failedShot ? shot : waiting ? null : fallback;
 
   return (
     <div className={`${s.cell} ${s.stage}`} {...instanceContext(inst)}>
-      {bg && <img key={bg} className={s.stageBg} src={bg} alt="" />}
+      {bg && <img key={bg} className={s.stageBg} src={bg} alt="" onError={() => bg === shot ? setFailedShot(bg) : setFailedCover(bg)} />}
       <div className={s.stageTop}>
         {running && <span className={s.live}>In game</span>}
         <Button variant="overlay" size="sm" icon="open_in_new" onClick={() => navigate("instances", { instance: inst.id })}>
@@ -64,9 +68,13 @@ function Stage({ inst }: { inst: Instance }) {
         </Button>
       </div>
       <div className={s.stageBody}>
-        <span className={s.stageIcon}>{inst.icon ? <img src={inst.icon} alt="" /> : <Icon name={loaderIcon(inst)} />}</span>
-        <h1>{inst.name}</h1>
-        <Meta items={[<span>Minecraft {inst.version}</span>, <span>{loaderLabel(inst)}</span>]} />
+        <div className={s.stageIdentity}>
+          <span className={s.stageIcon}>{inst.icon ? <img src={inst.icon} alt="" /> : <Icon name={loaderIcon(inst)} />}</span>
+          <div>
+            <h1 title={inst.name}>{inst.name}</h1>
+            <Meta items={inst.runtime ? [loaderLabel(inst)] : [`Minecraft ${inst.version}`, loaderLabel(inst)]} />
+          </div>
+        </div>
       </div>
     </div>
   );

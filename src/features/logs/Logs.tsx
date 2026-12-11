@@ -86,17 +86,15 @@ function Source({ kind, rows, selected, onSelect }: SourceProps) {
     { icon: "content_copy", label: "Copy all", disabled: !lines, onSelect: () => copyText(logText(rows)) },
   ]);
   return (
-    <li className={cx(s.source, s[kind])} tabIndex={0} aria-current={selected} title={`Preview the ${label.toLowerCase()}`} onClick={onSelect}
-      {...actions}
-      onKeyDown={(e) => {
-        actions.onKeyDown(e);
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); }
-      }}>
-      <span className={s.mark} aria-hidden="true"><Icon name={icon} /></span>
-      <div className={s.text}>
-        <b>{label}</b>
-        <span>{meta}</span>
-      </div>
+    <li>
+      <button type="button" className={cx(s.source, s[kind])} aria-current={selected} title={`Preview the ${label.toLowerCase()}`}
+        onClick={onSelect} {...actions}>
+        <span className={s.mark}><Icon name={icon} /></span>
+        <span className={s.text}>
+          <b>{label}</b>
+          <span>{meta}</span>
+        </span>
+      </button>
     </li>
   );
 }

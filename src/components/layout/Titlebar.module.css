@@ -13,7 +13,7 @@
 .history :global(.icon), .win-btns :global(.icon) { font-size: 15px; }
 
 .crumbs { min-width: 0; display: flex; align-items: center; gap: var(--space-unit); font-size: 12px; font-weight: 500; }
-.crumb { padding: var(--pad-chip); border-radius: 6px; color: var(--muted); white-space: nowrap; transition: background 0.15s var(--ease), color 0.15s var(--ease); }
+.crumb { padding: var(--pad-chip); border-radius: 6px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background 0.15s var(--ease), color 0.15s var(--ease); }
 .crumb:hover { background: var(--card); color: var(--fg); }
 .sep { font-size: 14px; color: var(--subtle); }
 .current { padding: var(--pad-chip); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

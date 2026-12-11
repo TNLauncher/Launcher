@@ -1,5 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <title>TNLauncher context menu regression</title>
 <div id="root"></div>
 <output id="result">Running</output>
@@ -9,7 +10,8 @@
 
   const instance = {
     id: "test", name: "Test instance", version: "1.21", loader: "vanilla",
-    loaderVersion: "", lastPlayed: 0, created: 1, playSeconds: 0, icon: "", group: "", settings: {},
+    loaderVersion: "", lastPlayed: 0, created: 1, playSeconds: 0, icon: "", group: "",
+    settings: { javaPath: null, ramMb: null, jvmArgs: null, width: null, height: null, fullscreen: null, wrapper: "", env: "" },
   };
   const account = {
     id: "player", name: "Test player", uuid: "1234567890abcdef1234567890abcdef",
@@ -19,9 +21,13 @@
   let renamed = "";
   let running = [];
   let cancelLaunch;
+  const failedLaunches = [];
   const reads = new Map();
   const screenshotReads = [];
-  const settings = { ramMb: 4096, layout: null, afterLaunch: "keep", javaPath: "" };
+  const settings = {
+    ramMb: 4096, layout: null, afterLaunch: "keep", javaPath: "", jvmArgs: "",
+    width: 1280, height: 720, fullscreen: false,
+  };
   const log = Array.from({ length: 450 }, (_, index) => `Test log line ${index + 1}`);
   const screenshots = [{ file: "check.png", size: 1, taken: 1 }];
   const thumbnail = document.createElement("canvas").toDataURL();
@@ -36,6 +42,10 @@
       case "set_instance_settings": instance.settings = args.settings; return;
       case "list_accounts": return [account];
       case "launch":
+        if (args.world) {
+          failedLaunches.push(args.world);
+          throw { kind: "test", message: "Test launch failed" };
+        }
         running = [args.id];
         return new Promise((_, reject) => {
           cancelLaunch = () => {
@@ -44,6 +54,7 @@
           };
         });
       case "cancel_launch": cancelLaunch(); return;
+      case "list_worlds": return [{ folder: "Test world", played: 0, icon: false }];
       case "read_game_log":
         reads.set(args.id, (reads.get(args.id) ?? 0) + 1);
         return log.join("\n");
@@ -91,6 +102,15 @@
     await wait(() => document.hasFocus());
     await pause();
     await pause();
+
+    const overflow = document.querySelector('[aria-label="Test instance actions"][aria-haspopup="menu"]');
+    overflow.focus();
+    key("ArrowDown");
+    const actionMenu = await wait(menu);
+    assert(document.activeElement === actionMenu && actionMenu.getAttribute("aria-activedescendant"), "Opening an action menu should focus its active option");
+    key("Escape");
+    await wait(() => !menu());
+    assert(document.activeElement === overflow, "Closing an action menu should restore its trigger");
 
     assert(!rightClick(document.querySelector("main")), "Background should suppress the WebView menu");
     await pause();
@@ -167,8 +187,31 @@
     key("Escape");
     await wait(() => !menu());
     assert(viewer.open && document.activeElement === close, "Escape should close the menu and restore focus without closing the viewer");
-    close.click();
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      close.click();
+      await wait(() => viewer.hasAttribute("data-closing"));
+      shot.click();
+      await wait(() => viewer.open && !viewer.hasAttribute("data-closing"));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      assert(viewer.open, "Reopening the viewer should cancel the pending close");
+    }
+    viewer.querySelector('button[aria-label="Close"]').click();
     await wait(() => !viewer.open);
+
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const selected = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+    assert(tabs.filter((tab) => tab.tabIndex === 0).length === 1 && selected.tabIndex === 0, "One selected tab should be in the Tab order");
+    selected.focus();
+    key("ArrowLeft");
+    const worldsTab = await wait(() => tabs.find((tab) => tab.getAttribute("aria-selected") === "true" && tab.textContent.includes("Worlds")));
+    const panel = document.getElementById(worldsTab.getAttribute("aria-controls"));
+    assert(document.activeElement === worldsTab && panel.getAttribute("aria-labelledby") === worldsTab.id, "Arrow keys should focus and activate the linked panel");
+    (await wait(() => [...panel.querySelectorAll("button")].find((el) => el.textContent.endsWith("Play")))).click();
+    const retry = () => [...document.querySelectorAll('[role="alert"] button')].find((el) => el.textContent.trim().endsWith("Retry"));
+    (await wait(retry)).click();
+    await wait(() => failedLaunches.length === 2);
+    assert(failedLaunches.every((world) => world === "Test world"), "Retry should launch the same world");
+    await wait(() => !useLauncher.getState().busyId);
 
     const logsTab = await wait(() => [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes("Logs")));
     logsTab.click();

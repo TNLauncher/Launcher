@@ -39,11 +39,12 @@ export function Worlds({ instance }: { instance: Instance }) {
         {worlds.data && <span className="mono">{list.length}</span>}
         <IconButton icon="folder_open" label="Open saves folder" className={s.folder} onClick={() => act(launcher.openInstanceDir(id, "saves"))} />
       </div>
-      {(error || worlds.error) && <Banner message={error || errorMessage(worlds.error)} onDismiss={() => setError("")} />}
+      {error && <Banner message={error} onDismiss={() => setError("")} />}
+      {worlds.isError && <Banner message={`Could not load worlds: ${errorMessage(worlds.error)}`} onRetry={() => worlds.refetch()} />}
 
-      {!worlds.data ? (
+      {worlds.isPending ? (
         Array.from({ length: 3 }, (_, i) => <Skeleton key={i} height={64} />)
-      ) : !list.length ? (
+      ) : !worlds.data ? null : !list.length ? (
         <EmptyState icon="public">No worlds yet. Create one in game and it shows up here.</EmptyState>
       ) : (
         <div className={s.list}>

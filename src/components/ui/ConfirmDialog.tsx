@@ -21,8 +21,8 @@ export function ConfirmDialog({ open, title, children, confirmLabel, danger, onC
       onSubmit={onConfirm}
       actions={
         <>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button type="submit" variant={danger ? "destructive" : "primary"} autoFocus>
+          <Button onClick={onCancel} autoFocus={danger}>Cancel</Button>
+          <Button type="submit" variant={danger ? "destructive" : "primary"} autoFocus={!danger}>
             {confirmLabel}
           </Button>
         </>

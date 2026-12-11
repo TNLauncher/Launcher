@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, type DialogHTMLAttributes, type FormEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type DialogHTMLAttributes, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@/lib/cx";
 import s from "./Dialog.module.css";
 
 interface Props extends Omit<DialogHTMLAttributes<HTMLDialogElement>, "open" | "title" | "onClose" | "onSubmit"> {
   open: boolean;
-  /** Esc, backdrop or `method="dialog"` submit. */
+  /** Esc or the caller's close action. */
   onClose(): void;
   /** With a title the body is a form: heading row, children, actions. Without one it is a bare modal. */
   title?: ReactNode;
@@ -19,26 +19,32 @@ interface Props extends Omit<DialogHTMLAttributes<HTMLDialogElement>, "open" | "
 export function Dialog({ open, onClose, title, aside, actions, onSubmit, className, children, ...rest }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) {
+    if (open) {
       delete d.dataset.closing;
-      d.showModal();
+      if (!d.open) d.showModal();
+      return;
     }
-    if (!open && d.open && !("closing" in d.dataset)) {
-      // Play the exit before leaving the top layer; the timer covers a skipped animationend.
-      d.dataset.closing = "";
-      const done = () => (clearTimeout(t), d.removeEventListener("animationend", onEnd), d.close());
-      // Only the sheet's own exit: children's and the backdrop's animations bubble here too.
-      const onEnd = (e: AnimationEvent) => e.target === d && !e.pseudoElement && done();
-      const t = setTimeout(done, 400);
-      d.addEventListener("animationend", onEnd);
+    if (!d.open) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      d.close();
+      return;
     }
+    // Keep the dialog in the top layer during its exit. Reopening cancels the pending close.
+    d.dataset.closing = "";
+    const timer = setTimeout(() => d.close(), 220);
+    return () => clearTimeout(timer);
   }, [open]);
 
+  useLayoutEffect(() => {
+    const d = ref.current;
+    return () => { if (d?.open) d.close(); };
+  }, []);
+
   return createPortal(
-    <dialog ref={ref} className={cx(s.dialog, className)} aria-labelledby={title ? titleId : undefined} onClose={onClose}
+    <dialog ref={ref} className={cx(s.dialog, className)} aria-labelledby={title ? titleId : undefined}
       // Esc asks the owner to close, so it gets the same exit animation as Cancel.
       onCancel={(e) => (e.preventDefault(), onClose())} {...rest}>
       {title ? (

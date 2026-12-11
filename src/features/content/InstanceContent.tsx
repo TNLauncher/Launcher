@@ -1,10 +1,10 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { copyText } from "@/lib/clipboard";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useId, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { launcher } from "@/api/launcher";
 import { sources, type Hit, type SourceInfo } from "@/api/sources";
-import { Banner, Button, Chip, ConfirmDialog, EmptyState, Icon, IconButton, Pill, PillGroup, SearchInput, Select, Skeleton, Switch, Tab, Tabs, toast } from "@/components/ui";
+import { Banner, Button, Chip, ConfirmDialog, EmptyState, Icon, IconButton, Loading, Pill, PillGroup, SearchInput, Select, Skeleton, Switch, Tab, TabPanel, Tabs, toast } from "@/components/ui";
 import { InstanceSettingsPane } from "@/features/instances/InstanceSettings";
 import { Logs } from "@/features/logs/Logs";
 import { Screenshots } from "@/features/screenshots/Screenshots";
@@ -37,10 +37,13 @@ const IRIS = { source: "modrinth", project: "YL57xq9U" };
 export function InstanceContent({ instance }: { instance: Instance }) {
   const modded = instance.loader !== "vanilla";
   // `plugin:<id>:<tab>` = a tab a plugin contributes.
-  const [tab, setTab] = useRouteState<ContentKind | "worlds" | "screenshots" | "logs" | "settings" | `plugin:${string}`>("instance.tab", modded ? "mod" : "resourcepack");
-  const kind = tab === "worlds" || tab === "screenshots" || tab === "logs" || tab === "settings" || tab.startsWith("plugin:") ? "mod" : (tab as ContentKind);
-  const pluginTabs = (usePlugins().data ?? []).filter((p) => p.enabled).flatMap((p) => p.instanceTabs.map((t) => ({ plugin: p, tab: t, key: `plugin:${p.id}:${t.id}` as const })));
-  const openPluginTab = pluginTabs.find((t) => t.key === tab);
+  const panel = useId();
+  const [savedTab, setTab] = useRouteState<ContentKind | "worlds" | "screenshots" | "logs" | "settings" | `plugin:${string}`>("instance.tab", modded ? "mod" : "resourcepack");
+  const pluginQuery = usePlugins();
+  const pluginTabs = (pluginQuery.data ?? []).filter((p) => p.enabled).flatMap((p) => p.instanceTabs.map((t) => ({ plugin: p, tab: t, key: `plugin:${p.id}:${t.id}` as const })));
+  const openPluginTab = pluginTabs.find((t) => t.key === savedTab);
+  const tab = savedTab.startsWith("plugin:") && !openPluginTab ? "mod" : savedTab;
+  const kind = ORDER.find((option) => option === tab) ?? "mod";
   // A header button, the crash notice or a console shortcut asked for a tab.
   const focus = useInstanceTabFocus(instance.id);
   useEffect(() => {
@@ -74,7 +77,7 @@ export function InstanceContent({ instance }: { instance: Instance }) {
   return (
     <div>
       {openContent && source && (
-        <Suspense>
+        <Suspense fallback={<Loading>Loading project…</Loading>}>
           <ContentDetail
             source={source}
             target={openContent}
@@ -88,80 +91,84 @@ export function InstanceContent({ instance }: { instance: Instance }) {
       <div hidden={!!openContent} onPointerOver={loadContentDetail} onFocus={loadContentDetail}>
         <Tabs label="Instance content">
           {ORDER.map((k) => (
-            <Tab key={k} selected={tab === k} onSelect={() => setTab(k)} icon={KINDS[k].icon} count={content[k].items?.length ?? ""}>
+            <Tab panel={panel} value={k} key={k} selected={tab === k} onSelect={() => setTab(k)} icon={KINDS[k].icon} count={content[k].items?.length ?? ""}>
               {KINDS[k].label}
             </Tab>
           ))}
-          <Tab selected={tab === "worlds"} onSelect={() => setTab("worlds")} icon="public">
+          <Tab panel={panel} value="worlds" selected={tab === "worlds"} onSelect={() => setTab("worlds")} icon="public">
             Worlds
           </Tab>
-          <Tab selected={tab === "screenshots"} onSelect={() => setTab("screenshots")} icon="photo_camera">
+          <Tab panel={panel} value="screenshots" selected={tab === "screenshots"} onSelect={() => setTab("screenshots")} icon="photo_camera">
             Screenshots
           </Tab>
-          <Tab selected={tab === "logs"} onSelect={() => setTab("logs")} icon="article">
+          <Tab panel={panel} value="logs" selected={tab === "logs"} onSelect={() => setTab("logs")} icon="article">
             Logs
           </Tab>
-          <Tab selected={tab === "settings"} onSelect={() => setTab("settings")} icon="tune">
+          <Tab panel={panel} value="settings" selected={tab === "settings"} onSelect={() => setTab("settings")} icon="tune">
             Settings
           </Tab>
           {pluginTabs.map((t) => (
-            <Tab key={t.key} selected={tab === t.key} onSelect={() => setTab(t.key)} icon={t.tab.icon}>
+            <Tab panel={panel} value={t.key} key={t.key} selected={tab === t.key} onSelect={() => setTab(t.key)} icon={t.tab.icon}>
               {t.tab.title}
             </Tab>
           ))}
         </Tabs>
 
-        {openPluginTab ? (
-          <PluginFrame
-            key={`${openPluginTab.key}/${instance.id}`}
-            plugin={openPluginTab.plugin.id}
-            instances={openPluginTab.plugin.permissions.instances}
-            src={`${pluginBase}${openPluginTab.plugin.id}/${openPluginTab.tab.entry}?instance=${encodeURIComponent(instance.id)}`}
-            title={openPluginTab.tab.title}
-            className={s.pluginTab}
-          />
-        ) : tab.startsWith("plugin:") ? (
-          <EmptyState icon="extension_off">This plugin tab is not available.</EmptyState>
-        ) : tab === "settings" ? (
-          <InstanceSettingsPane instance={instance} />
-        ) : tab === "worlds" ? (
-          <Worlds instance={instance} />
-        ) : tab === "screenshots" ? (
-          <Screenshots instanceId={instance.id} />
-        ) : tab === "logs" ? (
-          <Logs instanceId={instance.id} />
-        ) : needsLoader ? (
-          <EmptyState icon={KINDS[kind].icon}>
-            Vanilla can't load {KINDS[kind].noun}. Create a modded instance to use them.
-          </EmptyState>
-        ) : (
-          <>
-            {irisMissing && <IrisNotice instance={instance} onInstalled={content.mod.reload} />}
-            <div className={s.contentSplit}>
-              <InstalledPane
-                key={kind}
-                instance={instance}
-                kind={kind}
-                content={current}
-                source={source ?? undefined}
-                onOpenProject={openProject}
-              />
-              {source ? (
-                <BrowsePane
-                  key={`${source.id}-${kind}`}
-                  source={source}
+        <TabPanel id={panel} selected={tab}>
+          {openPluginTab ? (
+            <PluginFrame
+              key={`${openPluginTab.key}/${instance.id}`}
+              plugin={openPluginTab.plugin.id}
+              instances={openPluginTab.plugin.permissions.instances}
+              src={`${pluginBase}${openPluginTab.plugin.id}/${openPluginTab.tab.entry}?instance=${encodeURIComponent(instance.id)}`}
+              title={openPluginTab.tab.title}
+              className={s.pluginTab}
+            />
+          ) : tab === "settings" ? (
+            <InstanceSettingsPane instance={instance} />
+          ) : tab === "worlds" ? (
+            <Worlds instance={instance} />
+          ) : tab === "screenshots" ? (
+            <Screenshots instanceId={instance.id} />
+          ) : tab === "logs" ? (
+            <Logs instanceId={instance.id} />
+          ) : needsLoader ? (
+            <EmptyState icon={KINDS[kind].icon}>
+              Vanilla can't load {KINDS[kind].noun}. Create a modded instance to use them.
+            </EmptyState>
+          ) : (
+            <>
+              {irisMissing && <IrisNotice instance={instance} onInstalled={content.mod.reload} />}
+              <div className={s.contentSplit}>
+                <InstalledPane
+                  key={kind}
                   instance={instance}
                   kind={kind}
-                  installed={current.installedProjects}
-                  onInstalled={current.reload}
+                  content={current}
+                  source={source ?? undefined}
                   onOpenProject={openProject}
                 />
-              ) : (
-                <EmptyState icon="extension_off">Turn on a content source in Settings → Plugins to add {KINDS[kind].noun}.</EmptyState>
-              )}
-            </div>
-          </>
-        )}
+                {pluginQuery.isPending ? (
+                  <Loading>Loading content sources…</Loading>
+                ) : pluginQuery.isError ? (
+                  <Banner message={`Could not load content sources: ${errorMessage(pluginQuery.error)}`} onRetry={() => pluginQuery.refetch()} />
+                ) : source ? (
+                  <BrowsePane
+                    key={`${source.id}-${kind}`}
+                    source={source}
+                    instance={instance}
+                    kind={kind}
+                    installed={current.installedProjects}
+                    onInstalled={current.reload}
+                    onOpenProject={openProject}
+                  />
+                ) : (
+                  <EmptyState icon="extension_off" action={<Button onClick={() => navigate("plugins")}>Open Plugins</Button>}>Enable a content source to add {KINDS[kind].noun}.</EmptyState>
+                )}
+              </div>
+            </>
+          )}
+        </TabPanel>
       </div>
     </div>
   );

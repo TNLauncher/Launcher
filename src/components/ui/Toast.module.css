@@ -7,16 +7,13 @@
   display: flex; align-items: center; gap: var(--space-sibling); max-width: 360px; padding: var(--pad-block); border-radius: var(--r-md);
   background: rgb(44 44 46 / 0.9); backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--border); box-shadow: var(--shadow-raised), var(--highlight);
-  font-size: 12px; font-weight: 500; pointer-events: auto; cursor: pointer; overflow: hidden;
-  animation: toast-in var(--slow) var(--spring) backwards;
-  transition: transform var(--soft) var(--spring);
+  font-size: 12px; font-weight: 500; pointer-events: auto; overflow: hidden;
+  animation: toast-in var(--slow) var(--butter) backwards;
 }
-.toast:hover { transform: translateX(-3px); }
-.toast:active { transform: scale(0.97); transition: transform var(--press) var(--butter); }
 .leaving { animation: collapse 320ms var(--butter) forwards; }
 .leaving .toast { animation: toast-out 240ms var(--butter) forwards; }
-.icon { font-size: 18px; animation: toast-icon var(--slow) var(--spring) 90ms backwards; }
-.text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.icon { font-size: 18px; animation: toast-icon var(--slow) var(--butter) 90ms backwards; }
+.text { max-height: 24vh; overflow-y: auto; overflow-wrap: anywhere; }
 .success .icon { color: var(--green); }
 .info .icon { color: var(--accent); }
 .critical .icon { color: var(--critical); }

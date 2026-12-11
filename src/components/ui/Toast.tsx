@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { cx } from "@/lib/cx";
+import { IconButton } from "./IconButton";
 import { Icon } from "./Icon";
 import s from "./Toast.module.css";
 
@@ -23,20 +24,20 @@ function dismiss(id: number) {
 export function toast(message: string, tone: Tone = "success", icon = ICON[tone]) {
   const id = ++nextId;
   useToastStore.setState((st) => ({ items: [...st.items.slice(-2), { id, message, tone, icon }] }));
-  // Errors take longer to read and may need copying down.
-  setTimeout(() => dismiss(id), tone === "critical" ? SHOWN_MS * 2 : SHOWN_MS);
+  if (tone !== "critical") setTimeout(() => dismiss(id), SHOWN_MS);
 }
 
 export function Toaster() {
   const list = useToastStore((st) => st.items);
   return (
-    <div className={s.stack} role="status" aria-live="polite">
+    <div className={s.stack}>
       {list.map((t) => (
         // The slot collapses its height on exit, so the toasts above glide down instead of jumping.
         <div key={t.id} className={cx(s.slot, t.leaving && s.leaving)}>
-          <div className={cx(s.toast, s[t.tone])} onClick={() => dismiss(t.id)}>
+          <div className={cx(s.toast, s[t.tone])}>
             <Icon name={t.icon} fill className={s.icon} />
-            <span className={s.text}>{t.message}</span>
+            <span className={cx(s.text, "selectable")} role={t.tone === "critical" ? "alert" : "status"}>{t.message}</span>
+            <IconButton icon="close" label="Dismiss notification" onClick={() => dismiss(t.id)} />
           </div>
         </div>
       ))}

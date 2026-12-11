@@ -51,3 +51,11 @@
 .section > summary :global(.mono) { font-weight: 400; color: var(--subtle); }
 .section-chevron { font-size: 18px; transition: transform var(--quick) var(--butter); }
 .section[open] .section-chevron { transform: rotate(90deg); }
+
+@media (max-width: 760px) {
+  .toolbar { flex-wrap: wrap; }
+  .toolbar-left { flex-basis: 100%; }
+  .toolbar-right { flex-shrink: 1; flex-wrap: wrap; }
+  .search { max-width: 100%; }
+  .row { flex-wrap: wrap; }
+}

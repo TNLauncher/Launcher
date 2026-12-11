@@ -7,3 +7,5 @@
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 }
+
+.loading { margin: 0; padding: var(--pad-panel); color: var(--muted); }

@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { Icon } from "./Icon";
 import s from "./Tabs.module.css";
 
-/** Underlined tab strip; the panel is the caller's `role="tabpanel"`. */
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Underlined tab strip with automatic activation on arrow keys. */
 export function Tabs({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const list = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLSpanElement>(null);
@@ -23,7 +25,7 @@ export function Tabs({ label, className, children }: { label: string; className?
     // Newly selected tab scrolls into the strip's view; scrollTo, not scrollIntoView, so the page never moves.
     const l = list.current!;
     if (tab === shown.current) return;
-    const behavior = shown.current ? "smooth" : "instant";
+    const behavior = shown.current && !reducedMotion() ? "smooth" : "instant";
     shown.current = tab;
     const pad = 32; // clears the edge fade
     if (tab.offsetLeft - pad < l.scrollLeft) l.scrollTo({ left: tab.offsetLeft - pad, behavior });
@@ -36,9 +38,10 @@ export function Tabs({ label, className, children }: { label: string; className?
     if (!l) return;
     const edges = () => markEdges(l);
     const wheel = (e: WheelEvent) => {
-      if (l.scrollWidth <= l.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (e.deltaY > 0 ? !l.hasAttribute("data-end") : !l.hasAttribute("data-start")) return;
       e.preventDefault();
-      l.scrollBy({ left: e.deltaY, behavior: e.deltaMode === 0 && Math.abs(e.deltaY) < 50 ? "instant" : "smooth" });
+      l.scrollBy({ left: e.deltaY, behavior: reducedMotion() ? "instant" : "smooth" });
     };
     const ro = new ResizeObserver(edges);
     ro.observe(l);
@@ -52,11 +55,28 @@ export function Tabs({ label, className, children }: { label: string; className?
     };
   }, []);
   return (
-    <div role="tablist" aria-label={label} ref={list} className={cx(s.tabs, className)}>
+    <div role="tablist" aria-label={label} ref={list} className={cx(s.tabs, className)} onKeyDown={moveFocus}>
       {children}
       <span ref={line} className={s.line} aria-hidden="true" />
     </div>
   );
+}
+
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = tabs.indexOf(event.target as HTMLButtonElement);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+    case "ArrowRight": next = (index + 1) % tabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus({ preventScroll: true });
+  tabs[next].click();
 }
 
 function markEdges(l: HTMLElement) {
@@ -65,6 +85,8 @@ function markEdges(l: HTMLElement) {
 }
 
 interface TabProps {
+  panel: string;
+  value: string;
   selected: boolean;
   onSelect(): void;
   icon?: string;
@@ -72,12 +94,19 @@ interface TabProps {
   children: ReactNode;
 }
 
-export function Tab({ selected, onSelect, icon, count, children }: TabProps) {
+export function Tab({ panel, value, selected, onSelect, icon, count, children }: TabProps) {
   return (
-    <button type="button" role="tab" className={s.tab} aria-selected={selected} onClick={onSelect}>
+    <button type="button" role="tab" id={tabId(panel, value)} aria-controls={panel} tabIndex={selected ? 0 : -1}
+      className={s.tab} aria-selected={selected} onClick={onSelect}>
       {icon && <Icon name={icon} />}
       {children}
       {count != null && <span className={cx("mono", s.count)}>{count}</span>}
     </button>
   );
+}
+
+const tabId = (panel: string, value: string) => `${panel}-tab-${value}`;
+
+export function TabPanel({ id, selected, children }: { id: string; selected: string; children: ReactNode }) {
+  return <div id={id} role="tabpanel" aria-labelledby={tabId(id, selected)} tabIndex={0}>{children}</div>;
 }

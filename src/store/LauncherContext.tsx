@@ -15,6 +15,7 @@ export type Progress = LaunchProgress;
 
 export interface LaunchError {
   id: string;
+  world?: string;
   message: string;
 }
 
@@ -138,7 +139,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       broadcast("game-started", { instanceId: id });
     } catch (e) {
       broadcast("game-exited", { instanceId: id, code: null });
-      if (!(e instanceof BackendError && e.kind === "cancelled")) set({ error: { id, message: errorMessage(e) } });
+      if (!(e instanceof BackendError && e.kind === "cancelled")) set({ error: { id, world, message: errorMessage(e) } });
     } finally {
       active = false;
       cancelAnimationFrame(frame);

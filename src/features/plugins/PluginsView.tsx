@@ -1,9 +1,9 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { sources, type PluginEntry, type StoreEntry } from "@/api/sources";
 import { View } from "@/components/layout/View";
-import { Banner, Button, ConfirmDialog, EmptyState, Icon, IconButton, Input, Select, Switch, Tab, Tabs } from "@/components/ui";
+import { Banner, Button, ConfirmDialog, EmptyState, Icon, IconButton, Input, Loading, Select, Switch, Tab, TabPanel, Tabs } from "@/components/ui";
 import { usePlugins } from "@/hooks/useSource";
 import { isNewer, usePluginStore, usePluginUpdateCount } from "@/hooks/useUpdates";
 import { cx } from "@/lib/cx";
@@ -22,6 +22,7 @@ export function PluginsView() {
   const updates = usePluginUpdateCount();
   const store = usePluginStore();
   // Arriving with updates waiting (the sidebar dot) opens where the Update buttons are.
+  const panel = useId();
   const [tab, setTab] = useState<"installed" | "store">(() => (updates > 0 ? "store" : "installed"));
 
   const replaceList = (list: PluginEntry[]) => {
@@ -74,38 +75,45 @@ export function PluginsView() {
         </div>
       </header>
 
-      {(error || plugins.error) && <Banner message={error || errorMessage(plugins.error)} onDismiss={() => setError("")} />}
+      {error && <Banner message={error} onDismiss={() => setError("")} />}
 
       <Tabs label="Plugins">
-        <Tab selected={tab === "installed"} onSelect={() => setTab("installed")} icon="extension" count={list.length || null}>Installed</Tab>
-        <Tab selected={tab === "store"} onSelect={() => setTab("store")} icon="storefront" count={updates || null}>Store</Tab>
+        <Tab panel={panel} value="installed" selected={tab === "installed"} onSelect={() => setTab("installed")} icon="extension" count={list.length || null}>Installed</Tab>
+        <Tab panel={panel} value="store" selected={tab === "store"} onSelect={() => setTab("store")} icon="storefront" count={updates || null}>Store</Tab>
       </Tabs>
 
-      {tab === "store" ? (
-        <div role="tabpanel"><PluginStore installed={list} onInstalled={replaceList} onError={setError} /></div>
-      ) : plugins.isSuccess && !list.length ? (
-        <EmptyState icon="extension_off" action={<Button icon="folder_open" onClick={() => sources.openPluginsDir()}>Open plugin folder</Button>}>
-          No plugins yet. Get one from the Store, or put a plugin's folder in the plugin folder and press Reload.
-        </EmptyState>
-      ) : (
-        <ul className={s.list}>
-          {list.map((p) =>
-            p.error ? (
-              <li key={`failed-${p.name}`} className={cx(s.plugin, s.failed)}>
-                <span className={s.tile}><Icon name="error" /></span>
-                <div className={s.body}>
-                  <div className={s.title}><strong>{p.name}</strong><span className={s.tag}>Did not load</span></div>
-                  <p className={cx(s.reason, "mono")}>{p.error}</p>
-                </div>
-              </li>
-            ) : (
-              <PluginRow key={p.id} plugin={p} failure={failures[p.id]}
-                update={store.data?.find((e) => e.manifest.id === p.id && !p.bundled && isNewer(e.manifest.version, p.version))?.manifest.version}
-                onUpdate={() => setTab("store")} onToggle={(v) => toggle(p.id, v)} onRemove={() => setRemoving(p)} onError={setError} />
-            )
-          )}
-        </ul>
-      )}
+      <TabPanel id={panel} selected={tab}>
+        {tab === "store" ? (
+          <PluginStore installed={list} onInstalled={replaceList} onError={setError} />
+        ) : plugins.isPending ? (
+          <Loading>Loading installed plugins…</Loading>
+        ) : plugins.isError ? (
+          <Banner message={`Could not load plugins: ${errorMessage(plugins.error)}`} onRetry={() => plugins.refetch()} />
+        ) : !list.length ? (
+          <EmptyState icon="extension_off" action={<Button icon="folder_open" onClick={() => sources.openPluginsDir()}>Open plugin folder</Button>}>
+            No plugins yet. Get one from the Store, or put a plugin's folder in the plugin folder and press Reload.
+          </EmptyState>
+        ) : (
+          <ul className={s.list}>
+            {list.map((p) =>
+              p.error ? (
+                <li key={`failed-${p.name}`} className={cx(s.plugin, s.failed)}>
+                  <span className={s.tile}><Icon name="error" /></span>
+                  <div className={s.body}>
+                    <div className={s.title}><strong>{p.name}</strong><span className={s.tag}>Did not load</span></div>
+                    <p className={cx(s.reason, "mono")}>{p.error}</p>
+                  </div>
+                </li>
+              ) : (
+                <PluginRow key={p.id} plugin={p} failure={failures[p.id]}
+                  update={store.data?.find((e) => e.manifest.id === p.id && !p.bundled && isNewer(e.manifest.version, p.version))?.manifest.version}
+                  onUpdate={() => setTab("store")} onToggle={(v) => toggle(p.id, v)} onRemove={() => setRemoving(p)} onError={setError} />
+              )
+            )}
+          </ul>
+        )}
+
+      </TabPanel>
 
       <p className={s.foot}>
         <Icon name="info" />
@@ -205,7 +213,7 @@ function PluginStore({ installed, onInstalled, onError }: {
       .finally(() => setBusy(""));
   };
 
-  if (store.isPending) return null;
+  if (store.isPending) return <Loading>Loading plugin store…</Loading>;
   if (store.isError)
     return (
       <EmptyState icon="cloud_off" action={<Button icon="refresh" loading={store.isFetching} onClick={() => store.refetch()}>Retry</Button>}>
@@ -286,7 +294,8 @@ function PluginSettings({ plugin, onError }: { plugin: PluginEntry; onError(mess
       },
       (e) => onError(errorMessage(e))
     );
-  if (!values.data) return null;
+  if (values.isPending) return <Loading>Loading plugin settings…</Loading>;
+  if (values.isError) return <Banner message={`Could not load plugin settings: ${errorMessage(values.error)}`} onRetry={() => values.refetch()} />;
   return (
     <div className={s.settings}>
       {plugin.settings.map((f) => (

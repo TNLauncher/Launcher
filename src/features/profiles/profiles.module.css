@@ -35,7 +35,6 @@
 }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-content); }
 .side h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 300; letter-spacing: -0.02em; }
-/* Finishes its 360° turn before stopping (onAnimationIteration) so a fast refetch never snaps back mid-turn. */
 .spinning :global(.icon) { animation: turn 650ms var(--ease) infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
@@ -44,7 +43,7 @@
 .pick {
   width: 100%; display: flex; align-items: center; gap: var(--space-content); padding: var(--pad-card); padding-right: 48px; border-radius: 16px; text-align: left;
   background: rgb(99 99 102 / 0.1); border: 1px solid var(--card-border); box-shadow: var(--highlight);
-  transition: background var(--quick) var(--butter), border-color var(--quick) var(--butter), transform var(--soft) var(--spring);
+  transition: background var(--quick) var(--butter), border-color var(--quick) var(--butter), transform var(--soft) var(--butter);
 }
 .pick:not([aria-pressed="true"]):active { transform: scale(0.98); transition: transform var(--press) var(--butter); }
 .pick:hover { background: var(--panel); border-color: rgb(255 255 255 / 0.15); }
@@ -72,7 +71,7 @@
 .provider-head:disabled { cursor: progress; }
 .provider-head .row-sub { line-height: 15px; color: var(--subtle); }
 .provider-head .row-name { color: var(--fg); }
-.provider-head > :global(.icon) { flex: none; transition: rotate var(--soft) var(--spring); }
+.provider-head > :global(.icon) { flex: none; transition: rotate var(--soft) var(--butter); }
 .provider-head[aria-expanded="true"] > :global(.icon) { rotate: 180deg; }
 .provider-body { padding: 0 var(--pad-card) var(--pad-card); display: flex; flex-direction: column; gap: var(--space-sibling); }
 

@@ -22,3 +22,5 @@
 .bar { display: flex; align-items: center; gap: var(--space-sibling); padding: var(--pad-card); background: var(--popover); }
 .caption { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-unit); font-size: 12px; color: var(--muted); }
 .caption b { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.image-status { margin: 0; padding: var(--pad-panel); text-align: center; color: var(--muted); }

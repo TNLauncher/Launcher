@@ -21,7 +21,7 @@
   max-width: 360px; overflow-y: auto; overscroll-behavior: contain;
   border-radius: 16px; background: var(--popover); border: 1px solid var(--border);
   box-shadow: var(--shadow-raised), var(--highlight); font-size: 12px;
-  transform-origin: top center; animation: select-in var(--soft) var(--spring);
+  transform-origin: top center; animation: select-in var(--soft) var(--butter);
 }
 .up { transform-origin: bottom center; animation-name: select-in-up; }
 .list li {
@@ -33,11 +33,11 @@
 .list li[aria-selected="true"] .check { visibility: visible; }
 .list li[aria-selected="true"]:not([data-active]) .check { color: var(--accent); }
 .hint { margin-left: auto; padding-left: var(--space-section); color: var(--subtle); font-size: 11px; }
-.list li[data-active] .hint { color: rgb(255 255 255 / 0.72); }
+.list li[data-active] .hint { color: #fff; }
+.option-label, .menu li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Action menu (Menu.tsx): anchored to the trigger's right edge. */
-.menu { transform-origin: top right; }
+.menu { transform-origin: top right; max-width: min(360px, calc(100vw - 16px)); }
 .context { inset: 0 auto auto 0; min-width: min(200px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); outline: none; }
-.context li span { overflow: hidden; text-overflow: ellipsis; }
 .menu.up { transform-origin: bottom right; }
 .menu li :global(.icon) { font-size: 16px; color: var(--muted); }
 .menu li[data-active] :global(.icon) { color: #fff; }

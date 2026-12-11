@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useState } from "react";
+import { useId, useEffect, useMemo, useState } from "react";
 import { launcher } from "@/api/launcher";
 import { primaryFile, sources, type Hit, type SourceInfo, type Version } from "@/api/sources";
 import { useBackLabel } from "@/components/layout/Sidebar";
-import { Banner, Button, Chip, ConfirmDialog, Field, Icon, IconButton, Select, Switch, Tab, Tabs, toast } from "@/components/ui";
+import { Banner, Button, Chip, ConfirmDialog, Field, Icon, IconButton, Select, Switch, Tab, TabPanel, Tabs, toast } from "@/components/ui";
 import { Markdown } from "@/components/ui/Markdown";
 import { About, Gallery, TextSkeleton, VersionList } from "@/features/modpacks/detail";
 import { packColor } from "@/features/modpacks/ModpacksView";
@@ -44,7 +44,8 @@ export function ContentDetail({
     queryKey: ["content-versions", source.id, id, kind, instance.version, instance.loader],
     queryFn: ({ signal }) => fetchCompatibleVersions(source.id, id, kind, instance.version, instance.loader, signal),
   });
-  const [tab, setTab] = useRouteState<Section>("content.tab", "description");
+  const panel = useId();
+  const [savedTab, setTab] = useRouteState<Section>("content.tab", "description");
   const backLabel = useBackLabel();
   const [versionId, setVersionId] = useState("");
   const favorites = useFavorites(source.id, kind);
@@ -63,6 +64,7 @@ export function ContentDetail({
     () => [...(project.data?.gallery ?? [])].sort((a, b) => Number(b.featured) - Number(a.featured)),
     [project.data]
   );
+  const tab = savedTab === "gallery" && !gallery.length ? "description" : savedTab;
   const title = project.data?.title ?? summary.title;
   const description = project.data?.description ?? summary.description;
   const iconUrl = project.data?.iconUrl ?? summary.iconUrl;
@@ -145,25 +147,27 @@ export function ContentDetail({
       <div className={s.packColumns}>
         <div className={s.packContent}>
           <Tabs label="Project sections">
-            <Tab selected={tab === "description"} onSelect={() => setTab("description")}>
+            <Tab panel={panel} value="description" selected={tab === "description"} onSelect={() => setTab("description")}>
               Description
             </Tab>
             {gallery.length > 0 && (
-              <Tab selected={tab === "gallery"} onSelect={() => setTab("gallery")} count={gallery.length}>
+              <Tab panel={panel} value="gallery" selected={tab === "gallery"} onSelect={() => setTab("gallery")} count={gallery.length}>
                 Gallery
               </Tab>
             )}
-            <Tab selected={tab === "versions"} onSelect={() => setTab("versions")} count={all.length || undefined}>
+            <Tab panel={panel} value="versions" selected={tab === "versions"} onSelect={() => setTab("versions")} count={all.length || undefined}>
               Versions
             </Tab>
           </Tabs>
-          <div role="tabpanel">
-            {project.isError ? (
+          <TabPanel id={panel} selected={tab}>
+            {tab === "description" && project.isError ? (
               <Banner message={`Could not load this ${CONTENT_KINDS[kind].one}: ${errorMessage(project.error)}`} onRetry={() => project.refetch()} />
             ) : tab === "description" ? (
               project.data ? <Markdown source={project.data.body} /> : <TextSkeleton />
             ) : tab === "gallery" ? (
               <Gallery images={gallery} />
+            ) : versions.isError ? (
+              <Banner message={`Could not load versions: ${errorMessage(versions.error)}`} onRetry={() => versions.refetch()} />
             ) : (
               <VersionList
                 versions={all}
@@ -174,7 +178,7 @@ export function ContentDetail({
                 onSelect={(v) => setVersionId(v.id)}
               />
             )}
-          </div>
+          </TabPanel>
         </div>
 
         <aside className={s.packSide}>

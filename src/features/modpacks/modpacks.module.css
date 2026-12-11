@@ -20,7 +20,7 @@
   --pack: var(--accent);
   display: flex; align-items: stretch; gap: var(--space-group); padding: var(--pad-item); width: 100%; text-align: left;
   border-radius: 18px; background: var(--card); border: 1px solid var(--card-border); box-shadow: var(--highlight);
-  transition: background var(--soft) var(--butter), border-color var(--soft) var(--butter), box-shadow var(--soft) var(--butter), transform var(--soft) var(--spring);
+  transition: background var(--soft) var(--butter), border-color var(--soft) var(--butter), box-shadow var(--soft) var(--butter), transform var(--soft) var(--butter);
 }
 .pack-row:hover { background: var(--card-hover); border-color: var(--border); transform: translateY(-2px); box-shadow: var(--highlight), var(--shadow-soft); }
 .pack-row:active { transform: scale(0.99); transition: transform var(--press) var(--butter); }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { launcher } from "@/api/launcher";
 import { sources } from "@/api/sources";
-import { Button, Chip, Icon, IconButton } from "@/components/ui";
+import { Banner, Button, Chip, Icon, IconButton } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { InstanceContent } from "@/features/content/InstanceContent";
 import { UpdateDialog } from "@/features/content/UpdateDialog";
@@ -21,6 +21,8 @@ import s from "@/features/modpacks/modpacks.module.css";
 export function InstancePage({ instance: i, onBack }: { instance: Instance; onBack(): void }) {
   useRestoreDetailScroll();
   const launch = useLauncher((st) => st.launch);
+  const error = useLauncher((st) => st.error?.id === i.id ? st.error : null);
+  const clearError = useLauncher((st) => st.clearError);
   const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
   const starting = useLauncher((st) => st.busyId === i.id);
   const busy = useLauncher((st) => st.busyId !== null);
@@ -87,6 +89,7 @@ export function InstancePage({ instance: i, onBack }: { instance: Instance; onBa
         </div>
       </div>
       <div className={cx(!contentDetailOpen && s.instanceBody)}>
+        {error && !contentDetailOpen && <Banner message={error.message} onRetry={() => launch(i.id, error.world)} onDismiss={clearError} />}
         <InstanceContent key={i.id} instance={i} />
       </div>
     </div>

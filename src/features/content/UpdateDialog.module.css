@@ -64,7 +64,7 @@
 }
 .box:hover { border-color: var(--fg); }
 .box:checked, .box:indeterminate { background: var(--accent-fill); border-color: var(--accent-fill); }
-.box::after { content: ""; width: 10px; height: 10px; background: #fff; transform: scale(0); transition: transform var(--quick) var(--spring); }
+.box::after { content: ""; width: 10px; height: 10px; background: #fff; transform: scale(0); transition: transform var(--quick) var(--butter); }
 .box:checked::after {
   transform: scale(1);
   clip-path: polygon(14% 44%, 0 59%, 38% 96%, 100% 22%, 86% 8%, 37% 66%);

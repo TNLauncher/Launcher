@@ -17,7 +17,7 @@
   width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; margin-bottom: var(--space-group);
   background: rgb(255 69 58 / 0.12); border: 1px solid rgb(255 69 58 / 0.22); box-shadow: var(--highlight), 0 8px 20px -10px rgb(255 69 58 / 0.5);
   color: var(--critical);
-  animation: mark-in 720ms var(--spring) 80ms backwards;
+  animation: mark-in 720ms var(--butter) 80ms backwards;
 }
 .mark :global(.icon) { font-size: 22px; }
 @keyframes mark-in { from { opacity: 0; transform: translateY(-12px) rotate(-18deg) scale(0.7); } }
@@ -41,7 +41,7 @@
 }
 .details summary::-webkit-details-marker { display: none; }
 .details summary:hover { color: var(--fg); }
-.details summary :global(.icon) { font-size: 16px; transition: transform var(--soft) var(--spring); }
+.details summary :global(.icon) { font-size: 16px; transition: transform var(--soft) var(--butter); }
 .details[open] summary :global(.icon) { transform: rotate(90deg); }
 .kind { margin-left: auto; padding: var(--pad-badge); border-radius: 999px; background: var(--card); font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .stack {

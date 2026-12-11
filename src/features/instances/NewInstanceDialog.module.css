@@ -14,7 +14,7 @@
 .loaders-label { padding: var(--space-glyph) var(--pad-item) var(--space-label); }
 .loader {
   display: flex; align-items: center; gap: var(--space-content); padding: var(--pad-item); border-radius: var(--r-sm); cursor: pointer;
-  transition: background var(--quick) var(--butter), transform var(--soft) var(--spring);
+  transition: background var(--quick) var(--butter), transform var(--soft) var(--butter);
 }
 .loader:hover { background: var(--card); }
 .loader:active { transform: scale(0.98); transition: transform var(--press) var(--butter); }

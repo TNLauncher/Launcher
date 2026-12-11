@@ -1,9 +1,9 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { primaryFile, sources, type Hit, type SourceInfo, type Version } from "@/api/sources";
-import { Banner, Button, Field, Icon, IconButton, Select, Skeleton, Tab, Tabs } from "@/components/ui";
+import { Banner, Button, Field, Icon, IconButton, Select, Skeleton, Tab, TabPanel, Tabs } from "@/components/ui";
 import { Markdown } from "@/components/ui/Markdown";
 import { cx } from "@/lib/cx";
 import { useFavorites } from "@/hooks/useSource";
@@ -24,13 +24,15 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
   const id = hit.id;
   const project = useQuery({ queryKey: ["project", source.id, id], queryFn: () => sources.project(source.id, id) });
   const versions = useQuery({ queryKey: ["pack-versions", source.id, id], queryFn: () => sources.versions(source.id, id, { kind: "modpack" }) });
-  const [tab, setTab] = useRouteState<Section>("pack.tab", "description");
+  const panel = useId();
+  const [savedTab, setTab] = useRouteState<Section>("pack.tab", "description");
   const backLabel = useBackLabel();
   const [mc, setMc] = useState("");
   const [versionId, setVersionId] = useState("");
   const favorites = useFavorites(source.id, "modpack");
   const favorite = favorites.ids.has(id);
   const toggleFavorite = () => favorites.toggle(hit);
+
 
   // Minecraft versions in the order the pack shipped them, newest first.
   const all = versions.data ?? [];
@@ -45,6 +47,7 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
   );
   const banner = hit.bannerUrl ?? gallery[0]?.url;
   const modCount = version?.dependencies.length ?? 0;
+  const tab = (savedTab === "gallery" && !gallery.length) || (savedTab === "mods" && !modCount) ? "description" : savedTab;
 
   return (
     <div className={s.packPage} style={{ "--pack": packColor(hit.color) } as React.CSSProperties}>
@@ -85,13 +88,13 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
       <div className={s.packColumns}>
         <div className={s.packContent}>
           <Tabs label="Modpack sections">
-            <Tab selected={tab === "description"} onSelect={() => setTab("description")}>Description</Tab>
-            {gallery.length > 0 && <Tab selected={tab === "gallery"} onSelect={() => setTab("gallery")} count={gallery.length}>Gallery</Tab>}
-            {modCount > 0 && <Tab selected={tab === "mods"} onSelect={() => setTab("mods")} count={modCount}>Mods</Tab>}
-            <Tab selected={tab === "versions"} onSelect={() => setTab("versions")} count={all.length || undefined}>Versions</Tab>
+            <Tab panel={panel} value="description" selected={tab === "description"} onSelect={() => setTab("description")}>Description</Tab>
+            {gallery.length > 0 && <Tab panel={panel} value="gallery" selected={tab === "gallery"} onSelect={() => setTab("gallery")} count={gallery.length}>Gallery</Tab>}
+            {modCount > 0 && <Tab panel={panel} value="mods" selected={tab === "mods"} onSelect={() => setTab("mods")} count={modCount}>Mods</Tab>}
+            <Tab panel={panel} value="versions" selected={tab === "versions"} onSelect={() => setTab("versions")} count={all.length || undefined}>Versions</Tab>
           </Tabs>
-          <div role="tabpanel">
-            {project.isError ? (
+          <TabPanel id={panel} selected={tab}>
+            {tab === "description" && project.isError ? (
               <Banner message={`Could not load this modpack: ${errorMessage(project.error)}`} onRetry={() => project.refetch()} />
             ) : tab === "description" ? (
               project.data ? <Markdown source={project.data.body} /> : <TextSkeleton />
@@ -99,10 +102,12 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
               <Gallery images={gallery} />
             ) : tab === "mods" && version ? (
               <ModList source={source} version={version} />
+            ) : versions.isError ? (
+              <Banner message={`Could not load versions: ${errorMessage(versions.error)}`} onRetry={() => versions.refetch()} />
             ) : (
               <VersionList versions={all} loading={versions.isPending} empty="No versions the launcher can run." selected={version} onSelect={(v) => { setMc(v.gameVersions.at(-1) ?? ""); setVersionId(v.id); }} />
             )}
-          </div>
+          </TabPanel>
         </div>
 
         <aside className={s.packSide}>

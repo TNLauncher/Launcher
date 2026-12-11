@@ -29,7 +29,7 @@ export function LaunchProgressDialog({ open, onClose, inst, progress }: { open: 
           <Button variant="danger" icon="close" disabled={starting} onClick={cancel}>Cancel download</Button>
         </>
       }>
-      <ProgressBar value={progress.overall || undefined} />
+      <ProgressBar label="Launch progress" value={progress.overall || undefined} />
       <ul className={s.stages}>
         {stages.map(([stage], i) => {
           const done = i < progress.step || starting;

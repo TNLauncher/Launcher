@@ -57,7 +57,7 @@ function DockAction() {
   const progress = useProgress();
   const openNewInstance = useUi((st) => st.openNewInstance);
   const stopping = useGameStopping(inst?.id);
-  const [stopError, setStopError] = useState<string | null>(null);
+  const [stopFailure, setStopFailure] = useState<{ id: string; message: string } | null>(null);
   const [details, setDetails] = useState(false);
   const statusId = useId();
   const crashTabs = usePluginTabs("crash");
@@ -67,7 +67,9 @@ function DockAction() {
   const pct = progress?.overall ?? 0;
   const known = pct > 0;
 
-  const failure = stopError ?? (inst && error?.id === inst.id ? error.message : null);
+  const stopError = stopFailure?.id === inst?.id ? stopFailure?.message : undefined;
+  const launchError = error?.id === inst?.id ? error : null;
+  const failure = stopError ?? launchError?.message;
   let status = "";
   if (!inst) status = loaded ? "No instances yet" : "";
   else if (running) status = "In game";
@@ -77,13 +79,13 @@ function DockAction() {
 
   function stop() {
     if (!inst) return;
-    setStopError(null);
-    gameLogs.stop(inst.id).catch((e) => setStopError(errorMessage(e)));
+    setStopFailure(null);
+    gameLogs.stop(inst.id).catch((e) => setStopFailure({ id: inst.id, message: errorMessage(e) }));
   }
 
   function dismiss() {
-    setStopError(null);
-    clearError();
+    setStopFailure(null);
+    if (!stopError) clearError();
   }
 
   const state = loaded && !hasInstances ? "create" : running ? "stop" : preparing ? "busy" : "play";
@@ -121,7 +123,8 @@ function DockAction() {
       {failure ? (
         <div className={s.failure} role="alert">
           <Icon name="error" className={s.failureIcon} />
-          <span id={statusId} className={s.failureText} title={failure}>{failure}</span>
+          <span id={statusId} className={cx(s.failureText, "selectable")}>{failure}</span>
+          {!stopError && launchError && <Button size="sm" onClick={() => launch(launchError.id, launchError.world)}>Retry</Button>}
           {!stopError && inst && crashTabs.map((t) => (
             <Button key={t.key} size="sm" icon={t.icon} onClick={() => openInstanceTab(inst.id, t.key)}>
               {t.title}

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { launcher } from "@/api/launcher";
-import { Button, EmptyState, IconButton, SectionHead, Skeleton } from "@/components/ui";
+import { Banner, Button, EmptyState, IconButton, SectionHead, Skeleton } from "@/components/ui";
 import { backupWorld, worldContext } from "@/features/worlds/worldActions";
 import { WorldIcon } from "@/features/worlds/Worlds";
-import { lastPlayed } from "@/lib/format";
+import { errorMessage, lastPlayed } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
 import { openInstanceTab } from "@/store/instanceTab";
 import type { Instance } from "@/types";
@@ -28,10 +28,11 @@ export function RecentWorlds({ inst }: { inst: Instance }) {
           <Button variant="link" onClick={() => openInstanceTab(inst.id, "worlds")}>All {list.length}</Button>
         )}
       />
-      {!worlds.data ? (
+      {worlds.isError && <Banner message={`Could not load worlds: ${errorMessage(worlds.error)}`} onRetry={() => worlds.refetch()} />}
+      {worlds.isPending ? (
         <div className={s.worlds}>{Array.from({ length: 3 }, (_, i) => <Skeleton key={i} height={48} />)}</div>
-      ) : !list.length ? (
-        <EmptyState icon="public">{worlds.isError ? "Worlds could not be read." : "No worlds yet. Create one in game and it shows up here."}</EmptyState>
+      ) : !worlds.data ? null : !list.length ? (
+        <EmptyState icon="public">No worlds yet. Create one in game and it shows up here.</EmptyState>
       ) : (
         <div className={s.worlds}>
           {list.slice(0, SHOWN).map((w) => (

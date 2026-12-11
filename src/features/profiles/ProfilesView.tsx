@@ -1,10 +1,10 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { copyText, writeClipboard } from "@/lib/clipboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { View } from "@/components/layout/View";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Skeleton } from "@/components/ui";
+import { Banner, Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Skeleton } from "@/components/ui";
 import { launcher } from "@/api/launcher";
 import { type PluginEntry } from "@/api/sources";
 import { usePlugins } from "@/hooks/useSource";
@@ -26,7 +26,6 @@ export function ProfilesView() {
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<Account | null>(null);
   const [spinning, setSpinning] = useState(false);
-  const refreshing = useRef(false);
 
   // A new sign-in may bring a new skin for the same player.
   const done = () =>
@@ -34,9 +33,8 @@ export function ProfilesView() {
   const act = (p: Promise<unknown>) => p.then(done, (e) => setError(errorMessage(e)));
   const refreshSkins = () => {
     if (spinning) return;
-    refreshing.current = true;
     setSpinning(true);
-    void qc.invalidateQueries({ queryKey: ["skin"] }).finally(() => (refreshing.current = false));
+    void qc.invalidateQueries({ queryKey: ["skin"] }).finally(() => setSpinning(false));
   };
 
   if (!loaded) return <View />;
@@ -51,14 +49,14 @@ export function ProfilesView() {
           <IconButton
             icon="refresh"
             label="Refresh skins"
-            disabled={!accounts.data?.length}
+            disabled={!accounts.data?.length || spinning}
+            aria-busy={spinning}
             className={cx(spinning && s.spinning)}
             onClick={refreshSkins}
-            onAnimationIteration={() => !refreshing.current && setSpinning(false)}
-            onAnimationEnd={() => setSpinning(false)}
           />
         </div>
 
+        {accounts.isError && <Banner message={`Could not load profiles: ${errorMessage(accounts.error)}`} onRetry={() => accounts.refetch()} />}
         {accounts.isPending ? (
           <ul className={s.list} aria-label="Profiles">
             {[0, 1].map((i) => <li key={i}><Skeleton height={56} /></li>)}
@@ -69,10 +67,10 @@ export function ProfilesView() {
               <ProfileRow key={a.id} account={a} selected={a.selected} onUse={() => act(launcher.selectAccount(a.id))} onRemove={() => setRemoving(a)} onEdited={done} />
             ))}
           </ul>
-        ) : (
+        ) : accounts.isSuccess ? (
           <p className="subtle">No profiles yet. Sign in below to launch the game.</p>
-        )}
-        {(error || accounts.error) && <p className={s.error} role="alert">{error || errorMessage(accounts.error)}</p>}
+        ) : null}
+        {error && <Banner message={error} onDismiss={() => setError("")} />}
 
         <AddProfile onSignedIn={done} />
       </div>

@@ -43,12 +43,15 @@ export function Select<T extends string>({ value, options, onChange, label, plac
     const below = innerHeight - r.bottom - 12;
     const above = r.top - 12;
     const up = below < 220 && above > below;
+    const minWidth = Math.min(innerWidth - 16, Math.max(r.width, 160));
+    const left = Math.max(8, Math.min(r.left, innerWidth - minWidth - 8));
     setPlace({
       up,
       // <dialog> sits in the top layer, so the list must live inside it to be visible
       host: btn.current.closest("dialog") ?? document.body,
       style: {
-        left: r.left, minWidth: r.width, maxHeight: Math.min(320, up ? above : below),
+        left, minWidth, maxWidth: Math.min(Math.max(360, minWidth), innerWidth - left - 8),
+        maxHeight: Math.min(320, up ? above : below),
         ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       },
     });
@@ -58,7 +61,8 @@ export function Select<T extends string>({ value, options, onChange, label, plac
 
   function pick(i: number) {
     setOpen(false);
-    if (options[i].value !== value) onChange(options[i].value);
+    const option = options[i];
+    if (option && option.value !== value) onChange(option.value);
   }
 
   useEffect(() => {
@@ -124,7 +128,7 @@ export function Select<T extends string>({ value, options, onChange, label, plac
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-activedescendant={open ? `${id}-${active}` : undefined}
+        aria-activedescendant={open && options[active] ? `${id}-${active}` : undefined}
         className={cx(s.select, variant === "pill" && s.pill, className)}
         style={style}
         title={children ? current?.label : undefined}
@@ -156,7 +160,7 @@ export function Select<T extends string>({ value, options, onChange, label, plac
               onClick={() => pick(i)}
             >
               <Icon name="check" className={s.check} />
-              <span>{o.label}</span>
+              <span className={s.optionLabel} title={o.label}>{o.label}</span>
               {o.hint && <span className={s.hint}>{o.hint}</span>}
             </li>
           ))}

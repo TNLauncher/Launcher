@@ -5,7 +5,7 @@ import { useState } from "react";
 import { launcher } from "@/api/launcher";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import { useInView } from "@/hooks/useInView";
-import { Banner, ConfirmDialog, Dialog, EmptyState, IconButton, Skeleton } from "@/components/ui";
+import { Banner, ConfirmDialog, Dialog, EmptyState, Icon, IconButton, Skeleton } from "@/components/ui";
 import { errorMessage, megabytes } from "@/lib/format";
 import type { Screenshot } from "@/types";
 import s from "./screenshots.module.css";
@@ -59,13 +59,14 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
         {shots.data && <span className="mono">{list.length}</span>}
         <IconButton icon="folder_open" label="Open screenshots folder" className={s.folder} onClick={openFolder} />
       </div>
-      {(error || shots.error) && <Banner message={error || errorMessage(shots.error)} onDismiss={() => setError("")} />}
+      {error && <Banner message={error} onDismiss={() => setError("")} />}
+      {shots.isError && <Banner message={`Could not load screenshots: ${errorMessage(shots.error)}`} onRetry={() => shots.refetch()} />}
 
-      {!shots.data ? (
+      {shots.isPending ? (
         <div className={s.grid}>
           {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={s.thumb} />)}
         </div>
-      ) : !list.length ? (
+      ) : !shots.data ? null : !list.length ? (
         <EmptyState icon="photo_camera">No screenshots yet. Press F2 in game to take one.</EmptyState>
       ) : (
         <div className={s.grid}>
@@ -129,7 +130,7 @@ export function Screenshots({ instanceId }: { instanceId: string }) {
 function Thumb({ instanceId, shot, onOpen, actions }: { instanceId: string; shot: Screenshot; onOpen(): void; actions: ReturnType<typeof contextActions> }) {
   const [ref, visible] = useInView<HTMLButtonElement>();
   return (
-    <button ref={ref} type="button" className={s.thumb} {...actions} title={`${shot.file} · ${taken(shot)}`} onClick={onOpen}>
+    <button ref={ref} type="button" className={s.thumb} {...actions} aria-label={`View ${shot.file}`} title={`${shot.file} · ${taken(shot)}`} onClick={onOpen}>
       {visible && <Shot instanceId={instanceId} file={shot.file} thumbnail />}
     </button>
   );
@@ -137,5 +138,8 @@ function Thumb({ instanceId, shot, onOpen, actions }: { instanceId: string; shot
 
 function Shot({ instanceId, file, thumbnail }: { instanceId: string; file: string; thumbnail?: boolean }) {
   const src = useBlobUrl(JSON.stringify([instanceId, file, thumbnail]), () => launcher.screenshot(instanceId, file, thumbnail));
-  return src && <img src={src} alt={file} decoding="async" />;
+  const [failed, setFailed] = useState<string>();
+  if (src && src !== failed) return <img src={src} alt={thumbnail ? "" : file} decoding="async" onError={() => setFailed(src)} />;
+  if (thumbnail) return <Icon name="image" />;
+  return <p className={s.imageStatus} role="status">{src === undefined ? "Loading screenshot…" : "Could not read this screenshot."}</p>;
 }

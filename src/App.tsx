@@ -4,6 +4,9 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Titlebar } from "@/components/layout/Titlebar";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Loading } from "@/components/ui/Skeleton";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { Toaster } from "@/components/ui/Toast";
 import { ManualDownloadsDialog } from "@/features/modpacks/ManualDownloadsDialog";
@@ -24,9 +27,14 @@ function CurrentView({ view }: { view: Parameters<typeof viewComponent>[0] }) {
 
 function NewInstanceModal() {
   const open = useUi((st) => st.newInstanceOpen);
+  const close = useUi((st) => st.closeNewInstance);
   if (!open) return null;
   return (
-    <Suspense>
+    <Suspense fallback={
+      <Dialog open title="New instance" onClose={close} actions={<Button onClick={close}>Cancel</Button>}>
+        <Loading>Loading instance form…</Loading>
+      </Dialog>
+    }>
       <NewInstanceDialog />
     </Suspense>
   );
@@ -64,7 +72,7 @@ function Shell() {
       <main ref={main} className={s.main}>
         {/* Keyed by view: a crashed screen resets as soon as you navigate away. */}
         <ErrorBoundary key={view}>
-          <Suspense>
+          <Suspense fallback={<Loading>Loading page…</Loading>}>
             {page ? <PluginPage key={view} plugin={plugin} page={page} /> : <CurrentView view={view as Parameters<typeof viewComponent>[0]} />}
           </Suspense>
         </ErrorBoundary>

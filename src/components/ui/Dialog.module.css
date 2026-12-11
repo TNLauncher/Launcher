@@ -4,8 +4,8 @@
   background: var(--popover); border: 1px solid var(--border); box-shadow: var(--shadow-raised), var(--highlight);
 }
 .dialog::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(6px); }
-/* Floats up out of the softly blurred app and settles on a spring; leaves by sinking back. */
-.dialog[open] { animation: dialog-in var(--slow) var(--spring); }
+/* Floats up out of the softly blurred app and settles into place; leaves by sinking back. */
+.dialog[open] { animation: dialog-in var(--slow) var(--butter); }
 .dialog[open]::backdrop { animation: backdrop-in var(--soft) var(--butter); }
 .dialog[data-closing] { animation: dialog-out 200ms var(--butter) forwards; }
 .dialog[data-closing]::backdrop { animation: backdrop-in 220ms var(--butter) reverse forwards; }
@@ -15,6 +15,6 @@
 .form { display: flex; flex-direction: column; gap: var(--space-group); padding: var(--pad-dialog); }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-content); }
 .head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.actions { display: flex; justify-content: flex-end; gap: var(--space-sibling); margin-top: calc(var(--space-section) - var(--space-group)); }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-sibling); margin-top: calc(var(--space-section) - var(--space-group)); }
 .text { margin: 0; color: var(--muted); }
 }

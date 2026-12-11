@@ -31,7 +31,7 @@ export function ManualDownloadsDialog() {
       <DialogText>
         Their authors don't allow launchers to download them. Open each page and download the file. The launcher copies it into the pack and keeps the original in Downloads.
       </DialogText>
-      <ProgressBar value={manual.length ? got / manual.length : 0} />
+      <ProgressBar label="Manual downloads" value={manual.length ? got / manual.length : 0} />
       <ul className={s.list}>
         {manual.map((f) => (
           <li key={f.name} className={cx(s.file, f.done && s.done)}>

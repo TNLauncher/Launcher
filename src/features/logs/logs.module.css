@@ -11,7 +11,7 @@
 /* Sources: the selected one is previewed on the right. */
 .sources { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-unit); }
 .source {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: var(--space-sibling) var(--space-content); padding: var(--pad-item); margin: 0 calc(-1 * var(--pad-item));
+  display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: var(--space-sibling) var(--space-content); padding: var(--pad-item); width: 100%; text-align: left;
   border-radius: 12px; cursor: pointer; transition: background var(--quick) var(--butter);
 }
 .source:hover { background: var(--card); }
@@ -32,7 +32,7 @@
 .lines { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: var(--space-sibling) 0 var(--space-content); }
 .ln { display: grid; grid-template-columns: 6ch minmax(0, 1fr); gap: var(--space-content); padding: 0 var(--pad-panel) 0 var(--space-sibling); font: 11px/1.6 var(--mono); }
 .ln:hover { background: rgb(255 255 255 / 0.03); }
-.ln span:first-child { text-align: right; color: rgb(245 245 247 / 0.28); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+.ln span:first-child { text-align: right; color: var(--subtle); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
 .ln span:last-child { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .ln.warn span:last-child { color: var(--warning); }
 .ln.error { background: rgb(255 69 58 / 0.06); }

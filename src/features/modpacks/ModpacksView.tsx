@@ -4,10 +4,10 @@ import { lazy, memo, Suspense, useCallback, useMemo, useRef } from "react";
 import { gameVersionsQuery } from "@/api/mojang";
 import { sources, type Hit, type SourceInfo } from "@/api/sources";
 import { View } from "@/components/layout/View";
-import { Banner, Button, Chip, EmptyState, Icon, IconButton, Pill, PillGroup, SearchInput, Select, Skeleton } from "@/components/ui";
+import { Banner, Button, Chip, EmptyState, Icon, IconButton, Loading, Pill, PillGroup, SearchInput, Select, Skeleton } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { useDebounced } from "@/hooks/useDebounced";
-import { useFavorites, useSource } from "@/hooks/useSource";
+import { useFavorites, usePlugins, useSource } from "@/hooks/useSource";
 import { SourcePicker } from "@/plugins/SourcePicker";
 import { ago, compact, errorMessage, LOADERS } from "@/lib/format";
 import { useInstalling } from "@/store/imports";
@@ -30,14 +30,20 @@ export const packColor = (c: number | null) => (c == null ? undefined : `#${c.to
 /** Modpack catalog of the content source; opening a pack swaps in its detail page and keeps the list (and scroll) alive underneath. */
 export function ModpacksView() {
   const source = useSource();
+  const plugins = usePlugins();
+  const navigate = useUi((st) => st.navigate);
   return (
     <View>
-      {source?.categories.modpack ? (
+      {plugins.isPending ? (
+        <Loading>Loading content sources…</Loading>
+      ) : plugins.isError ? (
+        <Banner message={`Could not load content sources: ${errorMessage(plugins.error)}`} onRetry={() => plugins.refetch()} />
+      ) : source?.categories.modpack ? (
         <Catalog key={source.id} source={source} />
       ) : (
         <>
           <SourcePicker className={s.sourcePicker} />
-          <EmptyState icon="extension_off">Turn on a content source with modpacks in Settings → Plugins.</EmptyState>
+          <EmptyState icon="extension_off" action={<Button onClick={() => navigate("plugins")}>Open Plugins</Button>}>Enable a content source that offers modpacks.</EmptyState>
         </>
       )}
     </View>
@@ -99,7 +105,7 @@ function Catalog({ source }: { source: SourceInfo }) {
   return (
     <>
       {open && (
-        <Suspense>
+        <Suspense fallback={<Loading>Loading modpack…</Loading>}>
           <PackDetail source={source} hit={open} preferredVersion={gameVersion} onBack={back} />
         </Suspense>
       )}
