@@ -1,3 +1,22 @@
+@font-face {
+  font-family: "Inter Variable"; /* impeccable-disable-line overused-font -- Fabric Graphite specifies Inter. */
+  src: url("../assets/fonts/Inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/JetBrainsMono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Material Symbols Outlined";
+  src: url("../assets/fonts/MaterialSymbolsOutlined.woff2") format("woff2");
+  font-weight: 100 700;
+  font-display: block;
+}
+
 @layer base {
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -28,7 +47,8 @@ button { cursor: pointer; border: 0; background: none; }
   font-family: "Material Symbols Outlined";
   font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 20;
   font-size: 20px; line-height: 1; font-style: normal;
-  display: inline-block; flex-shrink: 0;
+  display: inline-block; flex-shrink: 0; inline-size: 1em; overflow: hidden; white-space: nowrap;
+  font-feature-settings: "liga";
 }
 .icon.fill { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 20; }
 .spin { animation: spin 1s linear infinite; }
