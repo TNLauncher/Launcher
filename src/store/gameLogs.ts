@@ -89,7 +89,8 @@ function push(session: Session, raw: string, err: boolean) {
 }
 
 export const gameLogs = {
-  listen: () => launcher.onGameLog(({ id, line, err }) => {
+  listen: (active: () => boolean) => launcher.onGameLog(({ id, line, err }) => {
+    if (!active()) return;
     broadcast("game-log", { instanceId: id, line, err });
     const current = session(id);
     push(current, line, err);

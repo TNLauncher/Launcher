@@ -1,12 +1,11 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { launcher } from "@/api/launcher";
 import { sources, type ProjectSummary, type Version } from "@/api/sources";
 import { toast } from "@/components/ui";
 import { useSource } from "@/hooks/useSource";
 import { errorMessage, plural } from "@/lib/format";
-import { useLauncher } from "@/store/LauncherContext";
 import type { ContentKind, Instance, ModFile } from "@/types";
+import { contentQuery, contentSignature, reloadContent } from "./contentQueries";
 
 export interface ContentItem extends ModFile {
   /** Set when the content source recognises the file by its hash. */
@@ -39,10 +38,12 @@ const stripDisabled = (file: string) => file.replace(/\.disabled$/, "");
 /** Matches an installed file against the source's version list for its project. */
 export function matchInstalledVersion(file: string, versionNumber: string | undefined, versions: Version[]): Version | undefined {
   const plain = stripDisabled(file);
-  return (
-    versions.find((v) => v.files.some((f) => f.filename === plain)) ??
-    (versionNumber ? versions.find((v) => v.number === versionNumber || v.name === versionNumber) : undefined)
-  );
+  const hasFile = (version: Version) => version.files.some((f) => f.filename === plain);
+  const matchesVersion = (version: Version) => version.number === versionNumber || version.name === versionNumber;
+  const byFile = versions.find(hasFile);
+  if (!versionNumber || (byFile && matchesVersion(byFile))) return byFile;
+  // Some projects reuse a filename across releases. The source's hash match can distinguish them.
+  return versions.find((version) => matchesVersion(version) && (!byFile || hasFile(version))) ?? byFile;
 }
 
 const versionQueue: (() => void)[] = [];
@@ -80,19 +81,17 @@ export async function fetchCompatibleVersions(source: string, project: string, k
  * Files of one kind in an instance, enriched with their project and available versions on the content source.
  * The backend hashes the files and asks the source; cached on the file list's names and sizes.
  */
-export function useContent(instance: Instance, kind: ContentKind, identify = true) {
+export function useContent(instance: Instance, kind: ContentKind, source: string | undefined, identify: boolean) {
   const instanceId = instance.id;
   const qc = useQueryClient();
-  const refresh = useLauncher((st) => st.refresh);
-  const source = useSource()?.id;
   const [busyFiles, setBusyFiles] = useState<Set<string>>(() => new Set());
   const [updatingAll, setUpdatingAll] = useState(false);
 
-  const files = useQuery({ queryKey: ["content", instanceId, kind], queryFn: () => launcher.listContent(instanceId, kind) });
+  const files = useQuery(contentQuery(instanceId, kind));
 
-  const signature = files.data?.map((f) => `${f.file}:${f.size}`).join("|") ?? "";
+  const signature = useMemo(() => contentSignature(files.data), [files.data]);
   const known = useQuery({
-    queryKey: ["content-identify", source, instanceId, kind, signature],
+    queryKey: ["content-identify", instanceId, kind, source, signature],
     queryFn: () => sources.identifyContent(source!, instanceId, kind),
     enabled: identify && !!source && !!files.data?.length,
     staleTime: Infinity,
@@ -121,41 +120,36 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
     combine,
   });
 
-  const items = useMemo<ContentItem[] | undefined>(() => {
-    if (!files.data) return undefined;
-    return files.data
-      .map((f) => {
-        const k = known.data?.[f.file];
-        const versions = k ? versionsByProject[k.project.id] : undefined;
-        const currentVersion = versions ? matchInstalledVersion(f.file, k?.versionNumber, versions) : undefined;
-        const latestVersion = versions?.[0];
-        const plain = stripDisabled(f.file);
-        const hasUpdate =
-          !!latestVersion &&
-          !!k &&
-          (currentVersion
-            ? latestVersion.id !== currentVersion.id
-            : latestVersion.number !== k.versionNumber && !latestVersion.files.some((vf) => vf.filename === plain));
-        return {
-          ...f,
-          project: k?.project,
-          versionNumber: k?.versionNumber,
-          versions,
-          currentVersion,
-          latestVersion,
-          hasUpdate,
-        };
-      })
-      .sort((a, b) => label(a).localeCompare(label(b)));
-  }, [files.data, known.data, versionsByProject]);
+  const baseItems = useMemo<ContentItem[] | undefined>(() => files.data?.map<ContentItem>((file) => ({
+    ...file,
+    project: known.data?.[file.file]?.project,
+    versionNumber: known.data?.[file.file]?.versionNumber,
+  })).sort((a, b) => label(a).localeCompare(label(b))), [files.data, known.data]);
 
-  const installedProjects = useMemo(() => new Set(items?.flatMap((i) => (i.project ? [i.project.id] : []))), [items]);
+  // Version lookups arrive independently. Keep the existing row object for every unchanged lookup.
+  const enriched = useMemo(() => new WeakMap<ContentItem, { versions: Version[]; item: ContentItem }>(), [baseItems]);
+  const items = useMemo(() => baseItems?.map((base) => {
+    const versions = base.project && versionsByProject[base.project.id];
+    if (!versions?.length) return base;
+    const cached = enriched.get(base);
+    if (cached?.versions === versions) return cached.item;
+    const currentVersion = matchInstalledVersion(base.file, base.versionNumber, versions);
+    const latestVersion = versions[0];
+    const hasUpdate = currentVersion
+      ? latestVersion.id !== currentVersion.id
+      : latestVersion.number !== base.versionNumber && !latestVersion.files.some((f) => f.filename === stripDisabled(base.file));
+    const item = { ...base, versions, currentVersion, latestVersion, hasUpdate };
+    enriched.set(base, { versions, item });
+    return item;
+  }), [baseItems, versionsByProject, enriched]);
+
+  const installedProjects = useMemo(() => new Set(baseItems?.flatMap((i) => (i.project ? [i.project.id] : []))), [baseItems]);
   const installedRef = useRef(installedProjects);
   installedRef.current = installedProjects;
 
   const updatableItems = useMemo(() => (items ?? []).filter((i) => i.hasUpdate && i.project && i.latestVersion), [items]);
 
-  const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["content", instanceId, kind] }), [qc, instanceId, kind]);
+  const reload = useCallback((reidentify = true) => reloadContent(qc, instanceId, [kind], reidentify), [qc, instanceId, kind]);
 
   const switchVersion = useCallback(
     async (item: ContentItem, versionId: string) => {
@@ -166,9 +160,8 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
           version: versionId,
           replace: item.file,
         });
-        await reload();
-        refresh();
       } finally {
+        await reload();
         setBusyFiles((prev) => {
           const next = new Set(prev);
           next.delete(item.file);
@@ -176,7 +169,7 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
         });
       }
     },
-    [source, instanceId, kind, reload, refresh]
+    [source, instanceId, kind, reload]
   );
 
   const updateItem = useCallback(
@@ -216,13 +209,12 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
           });
         }
       }
-      await reload();
-      refresh();
       return count;
     } finally {
+      await reload();
       setUpdatingAll(false);
     }
-  }, [source, updatableItems, instanceId, kind, reload, refresh]);
+  }, [source, updatableItems, instanceId, kind, reload]);
 
   return {
     items,
@@ -248,7 +240,6 @@ export function useContent(instance: Instance, kind: ContentKind, identify = tru
  */
 export function useInstanceBulkUpdate(instance: Instance) {
   const qc = useQueryClient();
-  const refresh = useLauncher((st) => st.refresh);
   const source = useSource()?.id;
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -264,14 +255,13 @@ export function useInstanceBulkUpdate(instance: Instance) {
 
       for (const kind of kinds) {
         const fileList = await qc.fetchQuery({
-          queryKey: ["content", instance.id, kind],
-          queryFn: () => launcher.listContent(instance.id, kind),
+          ...contentQuery(instance.id, kind),
         });
         if (!fileList.length) continue;
 
-        const sig = fileList.map((f) => `${f.file}:${f.size}`).join("|");
+        const sig = contentSignature(fileList);
         const identified = await qc.fetchQuery({
-          queryKey: ["content-identify", source, instance.id, kind, sig],
+          queryKey: ["content-identify", instance.id, kind, source, sig],
           queryFn: () => sources.identifyContent(source, instance.id, kind),
           staleTime: Infinity,
         });
@@ -328,12 +318,11 @@ export function useInstanceBulkUpdate(instance: Instance) {
       } catch (e) {
         toast(`Update failed${updated ? ` after ${plural(updated, "item")}` : ""}: ${errorMessage(e)}`, "critical");
       } finally {
-        for (const kind of new Set(picked.map((c) => c.kind))) await qc.invalidateQueries({ queryKey: ["content", instance.id, kind] });
-        refresh();
+        await reloadContent(qc, instance.id, [...new Set(picked.map((c) => c.kind))]);
         setBusy(false);
       }
     },
-    [source, instance, qc, refresh]
+    [source, instance, qc]
   );
 
   const dismiss = useCallback(() => setCandidates(null), []);

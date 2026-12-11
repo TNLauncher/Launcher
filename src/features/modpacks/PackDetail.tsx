@@ -1,7 +1,7 @@
 import { contextActions } from "@/components/ui/ContextMenu";
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { primaryFile, sources, type Hit, type SourceInfo, type Version } from "@/api/sources";
 import { Banner, Button, Field, Icon, IconButton, Select, Skeleton, Tab, Tabs } from "@/components/ui";
 import { Markdown } from "@/components/ui/Markdown";
@@ -11,7 +11,7 @@ import { ago, compact, dateLabel, errorMessage, loaderList, megabytes } from "@/
 import { useInstalling } from "@/store/imports";
 import { useLauncher } from "@/store/LauncherContext";
 import { useBackLabel } from "@/components/layout/Sidebar";
-import { useRouteState, useUi } from "@/store/UiContext";
+import { useRestoreDetailScroll, useRouteState, useUi } from "@/store/UiContext";
 import { About, Gallery, TextSkeleton, VersionList } from "./detail";
 import { packColor } from "./ModpacksView";
 import s from "./modpacks.module.css";
@@ -20,6 +20,7 @@ type Section = "description" | "gallery" | "mods" | "versions";
 
 /** One modpack: what it is, what is inside, and which version to install. */
 export function PackDetail({ source, hit, preferredVersion, onBack }: { source: SourceInfo; hit: Hit; preferredVersion: string; onBack(): void }) {
+  useRestoreDetailScroll();
   const id = hit.id;
   const project = useQuery({ queryKey: ["project", source.id, id], queryFn: () => sources.project(source.id, id) });
   const versions = useQuery({ queryKey: ["pack-versions", source.id, id], queryFn: () => sources.versions(source.id, id, { kind: "modpack" }) });
@@ -27,14 +28,9 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
   const backLabel = useBackLabel();
   const [mc, setMc] = useState("");
   const [versionId, setVersionId] = useState("");
-  const top = useRef<HTMLDivElement>(null);
   const favorites = useFavorites(source.id, "modpack");
   const favorite = favorites.ids.has(id);
   const toggleFavorite = () => favorites.toggle(hit);
-
-  useEffect(() => {
-    top.current?.scrollIntoView({ block: "start" });
-  }, [id]);
 
   // Minecraft versions in the order the pack shipped them, newest first.
   const all = versions.data ?? [];
@@ -52,7 +48,6 @@ export function PackDetail({ source, hit, preferredVersion, onBack }: { source: 
 
   return (
     <div className={s.packPage} style={{ "--pack": packColor(hit.color) } as React.CSSProperties}>
-      <div ref={top} />
       <div className={s.packHero} {...contextActions(`${hit.title} actions`, [
         { icon: "star", label: favorite ? "Remove from favorites" : "Add to favorites", onSelect: toggleFavorite },
       ])}>

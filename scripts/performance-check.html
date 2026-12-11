@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TNLauncher performance and state regressions</title>
+<div id="root"></div>
+<output id="result">Running</output>
+<script type="module">
+  import { emit } from "/node_modules/@tauri-apps/api/event.js";
+  import { mockIPC, mockWindows } from "/node_modules/@tauri-apps/api/mocks.js";
+
+  const result = document.querySelector("#result");
+  const profileOnly = new URLSearchParams(location.search).has("profile");
+  const instances = Array.from({ length: 96 }, (_, index) => ({
+    id: String(index), name: `Instance ${index}`, version: "1.21", loader: "fabric",
+    loaderVersion: "", lastPlayed: 0, created: index, playSeconds: 0, group: `Group ${index % 12}`,
+    icon: "", settings: {},
+  }));
+  const files = Array.from({ length: 150 }, (_, index) => ({ file: `project-${index}.jar`, size: 33, enabled: true }));
+  const identified = Object.fromEntries(files.map(({ file }, index) => [file, {
+    versionNumber: "1", project: { id: String(index), title: `Project ${index}`, description: "", iconUrl: null },
+  }]));
+  const source = {
+    id: "local", name: "Local source", sorts: [], categories: { mod: [], modpack: [] },
+    dependencies: true,
+  };
+  const counts = new Map();
+  const count = (command) => counts.get(command) ?? 0;
+  const versionRequests = new Map();
+  let cancelLaunch;
+  let deferVersions = true;
+  mockIPC((command, args) => {
+    counts.set(command, count(command) + 1);
+    switch (command) {
+      case "get_state":
+        if (!profileOnly && count(command) === 1) return Promise.reject({ kind: "network", message: "Initial read failed" });
+        return { settings: { ramMb: 4096, layout: null }, account: null, instances, modCounts: {}, running: [], dataDir: "/tmp" };
+      case "list_plugins": return [{
+        id: source.id, name: source.name, enabled: true, source, permissions: {}, instanceTabs: [], pages: [], widgets: [],
+      }];
+      case "list_content": return args.kind === "mod" ? files : [];
+      case "identify_content": return identified;
+      case "source_search": return { hits: [], total: 0 };
+      case "source_project": return { ...identified[files[0].file].project, body: "", gallery: [], links: [] };
+      case "source_versions":
+        return deferVersions ? new Promise((resolve) => versionRequests.set(args.project, resolve)) : [];
+      case "fetch_json": return { entries: [], versions: [] };
+      case "launch":
+        return new Promise((_, reject) => {
+          cancelLaunch = () => reject({ kind: "cancelled", message: "Cancelled" });
+        });
+      default: return [];
+    }
+  }, { shouldMockEvents: true });
+  mockWindows("main");
+  window.__TAURI_INTERNALS__.convertFileSrc = (path) => path;
+
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const wait = async (find) => {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const match = find();
+      if (match) return match;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`Timed out: ${find}`);
+  };
+  const button = (text) => [...document.querySelectorAll("button")].find((el) => el.textContent.trim().endsWith(text));
+  const tab = (name) => [...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent.includes(name));
+
+  try {
+    await import("/src/main.tsx");
+    const { useLauncher } = await import("/src/store/LauncherContext.tsx");
+    const { useUi } = await import("/src/store/UiContext.tsx");
+    if (!profileOnly) (await wait(() => button("Try again"))).click();
+    await wait(() => useLauncher.getState().snapshot);
+    assert(count("get_state") === (profileOnly ? 1 : 2), "Initialization must make one request per attempt");
+
+    useUi.getState().navigate("instances");
+    const main = await wait(() => document.querySelector("main details"));
+    const filter = await wait(() => document.querySelector('input[aria-label="Filter instances"]'));
+    const typeFilter = (value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(filter, value);
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    typeFilter("Instance");
+    const scroller = main.closest("main");
+    scroller.scrollTop = 500;
+    const scroll = scroller.scrollTop;
+    assert(scroll > 0, "The fixture must scroll");
+    useUi.getState().navigate("instances", { instance: instances[0].id });
+    await wait(() => versionRequests.has("0"));
+    window.beforeVersionResponse?.();
+    versionRequests.get("0")([{
+      id: "v2", name: "2", number: "2", channel: "release", gameVersions: ["1.21"], loaders: ["fabric"],
+      dependencies: [],
+      files: [{ filename: "updated.jar", primary: true, size: 33, url: "https://example.test/updated.jar" }],
+    }]);
+    await wait(() => document.querySelector('[aria-label="Update Project 0 to 2"]'));
+    window.afterVersionResponse?.();
+    deferVersions = false;
+    for (const [id, resolve] of versionRequests) if (id !== "0") resolve([]);
+
+    if (!profileOnly) {
+      const { matchInstalledVersion } = await import("/src/features/content/useContent.ts");
+      const build = (number) => ({ number, files: [{ filename: "same.jar" }] });
+      assert(matchInstalledVersion("same.jar.disabled", "1", [build("2"), build("1")]).number === "1",
+        "Hash-identified builds with a shared filename must remain distinguishable");
+      const folder = await wait(() => document.querySelector('button[aria-label="Open mods folder"]'));
+      const before = [count("list_content"), count("get_state"), count("identify_content")];
+      folder.click();
+      await wait(() => count("open_instance_dir") === 1);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      assert(before.every((value, index) => value === count(["list_content", "get_state", "identify_content"][index])), "Opening a folder must not reload content");
+      await emit("instance-changed", instances[0].id);
+      await wait(() => count("identify_content") > before[2]);
+      assert(count("list_content") === before[0] + 3 && count("get_state") === before[1] + 1, "The plugin change must refresh each list and the snapshot once");
+      assert(count("identify_content") === before[2] + 1, "A same-name, same-size change must be reidentified once");
+
+      typeFilter("Instance 0");
+      (await wait(() => tab("Worlds"))).click();
+      await wait(() => tab("Worlds")?.getAttribute("aria-selected") === "true");
+      const target = { source: source.id, kind: "mod", instanceId: instances[0].id, project: identified[files[0].file].project };
+      useUi.getState().navigate("instances", { instance: instances[0].id, content: target });
+      (await wait(() => tab("Mods")?.closest("[hidden]") && tab("Mods"))).click();
+      await wait(() => tab("Mods")?.getAttribute("aria-selected") === "true");
+      history.back();
+      await wait(() => !useUi.getState().route.content && tab("Worlds")?.getAttribute("aria-selected") === "true");
+      history.forward();
+      await wait(() => useUi.getState().route.content && tab("Mods")?.getAttribute("aria-selected") === "true");
+      history.back();
+      await wait(() => !useUi.getState().route.content);
+      history.back();
+      await wait(() => !useUi.getState().route.instance && Math.abs(scroller.scrollTop - scroll) <= 1);
+      assert(filter.value === "Instance", "Back must restore the list filter from its history entry");
+
+      const first = useLauncher.getState().launch(instances[0].id);
+      const second = useLauncher.getState().launch(instances[1].id);
+      await wait(() => cancelLaunch);
+      assert(count("launch") === 1 && useLauncher.getState().busyId === instances[0].id, "Rapid launches must retain the first operation");
+      cancelLaunch();
+      await Promise.all([first, second]);
+      assert(useLauncher.getState().busyId === null, "Cancel must clear the launch reservation");
+    }
+    result.value = "PASS";
+  } catch (error) {
+    result.value = `FAIL: ${error.message}`;
+    throw error;
+  }
+</script>

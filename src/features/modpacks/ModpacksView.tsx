@@ -19,6 +19,7 @@ const PACK_LOADERS = ["fabric", "quilt", "forge", "neoforge"] as const;
 type PackLoader = "" | (typeof PACK_LOADERS)[number];
 const LOADER_PILLS: [PackLoader, string][] = [["", "Any"], ...PACK_LOADERS.map((l): [PackLoader, string] => [l, LOADERS[l]])];
 const PACK_PAGE = 20;
+const NO_CATEGORIES: string[] = [];
 
 // The detail page drags in marked + DOMPurify (most of this view's weight): load it when a pack is about to open.
 const loadDetail = () => import("./PackDetail");
@@ -53,7 +54,7 @@ function Catalog({ source }: { source: SourceInfo }) {
   const [query, setQuery] = useRouteState("packs.query", "");
   const [gameVersion, setGameVersion] = useRouteState("packs.gameVersion", "");
   const [loader, setLoader] = useRouteState<PackLoader>("packs.loader", "");
-  const [categories, setCategories] = useRouteState<string[]>("packs.categories", []);
+  const [categories, setCategories] = useRouteState("packs.categories", NO_CATEGORIES);
   const [sort, setSort] = useRouteState("packs.sort", source.sorts[0]?.id ?? "");
   const [favOnly, setFavOnly] = useRouteState("packs.favOnly", false);
   // A pack opened under another source stays closed until that source is picked again.
@@ -70,7 +71,7 @@ function Catalog({ source }: { source: SourceInfo }) {
   const packs = useQuery({
     queryKey: ["packs", source.id, filters, offset],
     queryFn: () => sources.search(source.id, { kind: "modpack", ...filters, offset, limit: PACK_PAGE }),
-    enabled: !favOnly,
+    enabled: !favOnly && debounced === query.trim(),
     gcTime: 60_000,
   });
   const total = favOnly ? favorites.hits.length : packs.data?.total ?? 0;

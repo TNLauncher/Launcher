@@ -2,7 +2,6 @@ import { contextActions } from "@/components/ui/ContextMenu";
 import { copyText } from "@/lib/clipboard";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { shallow } from "zustand/shallow";
 import { launcher } from "@/api/launcher";
 import { sources, type Hit, type SourceInfo } from "@/api/sources";
 import { Banner, Button, Chip, ConfirmDialog, EmptyState, Icon, IconButton, Pill, PillGroup, SearchInput, Select, Skeleton, Switch, Tab, Tabs, toast } from "@/components/ui";
@@ -49,21 +48,21 @@ export function InstanceContent({ instance }: { instance: Instance }) {
     setTab(focus);
     clearInstanceTabFocus();
   }, [focus, setTab]);
-  const content = {
-    mod: useContent(instance, "mod", tab === "mod" || tab === "shader"),
-    resourcepack: useContent(instance, "resourcepack", tab === "resourcepack"),
-    shader: useContent(instance, "shader", tab === "shader"),
-  };
-  const current = content[kind];
   const source = useSource();
   const route = useUi((st) => st.route);
+  const openContent = route.content?.instanceId === instance.id && source && route.content.source === source.id ? route.content : null;
+  const activeKind = openContent?.kind ?? tab;
+  const content = {
+    mod: useContent(instance, "mod", source?.id, activeKind === "mod" || activeKind === "shader"),
+    resourcepack: useContent(instance, "resourcepack", source?.id, activeKind === "resourcepack"),
+    shader: useContent(instance, "shader", source?.id, activeKind === "shader"),
+  };
+  const current = content[kind];
   const navigate = useUi((st) => st.navigate);
   const back = useUi((st) => st.back);
   const needsLoader = kind !== "resourcepack" && !modded;
   const irisMissing =
     kind === "shader" && (instance.loader === "fabric" || instance.loader === "quilt") && source?.id === IRIS.source && !!content.mod.items && !content.mod.identifying && !content.mod.installedProjects.has(IRIS.project);
-
-  const openContent = route.content?.instanceId === instance.id && source && route.content.source === source.id ? route.content : null;
 
   const openProject = useCallback(
     (target: ContentTarget) => {
@@ -168,7 +167,7 @@ export function InstanceContent({ instance }: { instance: Instance }) {
   );
 }
 
-function IrisNotice({ instance, onInstalled }: { instance: Instance; onInstalled(): void }) {
+function IrisNotice({ instance, onInstalled }: { instance: Instance; onInstalled(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const install = () => {
@@ -176,7 +175,8 @@ function IrisNotice({ instance, onInstalled }: { instance: Instance; onInstalled
     setError("");
     sources
       .installContent(IRIS.source, instance.id, "mod", IRIS.project)
-      .then(onInstalled, (e) => setError(`Could not install Iris: ${errorMessage(e)}`))
+      .finally(onInstalled)
+      .catch((e) => setError(`Could not install Iris: ${errorMessage(e)}`))
       .finally(() => setBusy(false));
   };
   return (
@@ -203,7 +203,6 @@ function InstalledPane({
   source?: SourceInfo;
   onOpenProject(target: ContentTarget): void;
 }) {
-  const refresh = useLauncher((st) => st.refresh);
   // The game rewrites options.txt and Iris' config on exit, and Windows locks loaded jars.
   const running = useLauncher((st) => st.snapshot?.running.includes(instance.id) ?? false);
   const info = KINDS[kind];
@@ -216,15 +215,12 @@ function InstalledPane({
 
   const { reload, updateItem, switchVersion } = content;
   const act = useCallback(
-    (action: Promise<unknown>) =>
+    (action: Promise<unknown>, reloadAfter?: () => Promise<void>) =>
       action
+        .finally(reloadAfter)
         .then(() => setError(""))
-        .catch((e) => setError(errorMessage(e)))
-        .finally(() => {
-          reload();
-          refresh();
-        }),
-    [reload, refresh]
+        .catch((e) => setError(errorMessage(e))),
+    []
   );
   // Stable, so memoized rows skip re-rendering while lookups land and the filter is typed.
   const update = useCallback(
@@ -241,7 +237,7 @@ function InstalledPane({
         .catch((e) => setError(errorMessage(e))),
     [switchVersion]
   );
-  const toggle = useCallback((i: ContentItem) => act(launcher.toggleContent(instance.id, kind, i.file)), [act, instance.id, kind]);
+  const toggle = useCallback((i: ContentItem) => act(launcher.toggleContent(instance.id, kind, i.file), () => reload(false)), [act, instance.id, kind, reload]);
 
   const handleUpdateAll = async (picked: UpdateCandidate[]) => {
     setReviewing(null);
@@ -316,7 +312,7 @@ function InstalledPane({
               sourceId={source?.id}
               sourceName={sourceName}
               busy={busyFiles.has(i.file)}
-              identifying={content.identifying}
+              identifying={!i.project && content.identifying}
               onOpenProject={onOpenProject}
               onUpdate={update}
               onSwitch={pickVersion}
@@ -335,7 +331,7 @@ function InstalledPane({
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (useLauncher.getState().isRunning(instance.id)) toast("Close the game to change installed content", "critical");
-          else if (removing) act(launcher.deleteContent(instance.id, kind, removing.file));
+          else if (removing) act(launcher.deleteContent(instance.id, kind, removing.file), reload);
           setRemoving(null);
         }}
       >
@@ -359,9 +355,6 @@ interface RowProps {
   onRemove(i: ContentItem): void;
   onToggle(i: ContentItem): void;
 }
-
-// Items are rebuilt whenever any project's versions land; compared field by field, only the changed rows render.
-const sameRow = ({ item: a, ...ra }: RowProps, { item: b, ...rb }: RowProps) => shallow(a, b) && shallow(ra, rb);
 
 const ContentRow = memo(function ContentRow({ item: i, instanceId, kind, sourceId, sourceName, busy, identifying, onOpenProject, onUpdate, onSwitch, onRemove, onToggle }: RowProps) {
   const canOpen = !!i.project && !!sourceId;
@@ -460,7 +453,7 @@ const ContentRow = memo(function ContentRow({ item: i, instanceId, kind, sourceI
       </div>
     </div>
   );
-}, sameRow);
+});
 
 function ItemIcon({ item, instanceId, kind }: { item: ContentItem; instanceId: string; kind: ContentKind }) {
   const [ref, visible] = useInView<HTMLSpanElement>(`.${s.cpaneList}`);
@@ -490,7 +483,7 @@ function BrowsePane(p: {
   instance: Instance;
   kind: ContentKind;
   installed: Set<string>;
-  onInstalled(): void;
+  onInstalled(): Promise<void>;
   onOpenProject(target: ContentTarget): void;
 }) {
   const { source, instance, kind, installed, onInstalled, onOpenProject } = p;
@@ -514,6 +507,7 @@ function BrowsePane(p: {
         .search(source.id, { kind, query: debounced, gameVersion: version, loader, categories: category ? [category] : [], limit: 30 })
         .then((page) => page.hits),
     placeholderData: keepPreviousData,
+    enabled: !favOnly,
   });
 
   // Stable so memoized cards skip re-rendering while the user types.
@@ -522,9 +516,8 @@ function BrowsePane(p: {
       setInstalls((s) => ({ ...s, [projectId]: "installing" }));
       try {
         // Dependencies already present (any version) are skipped instead of landing as a second jar.
-        await sources.installContent(source.id, instance.id, kind, projectId, [...installedRef.current]);
+        await sources.installContent(source.id, instance.id, kind, projectId, [...installedRef.current]).finally(onInstalled);
         setInstalls((s) => ({ ...s, [projectId]: "installed" }));
-        onInstalled();
       } catch (e) {
         setInstalls((s) => ({ ...s, [projectId]: { error: errorMessage(e) } }));
       }

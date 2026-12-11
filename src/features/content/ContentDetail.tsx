@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { launcher } from "@/api/launcher";
 import { primaryFile, sources, type Hit, type SourceInfo, type Version } from "@/api/sources";
 import { useBackLabel } from "@/components/layout/Sidebar";
@@ -13,7 +13,7 @@ import { useFavorites } from "@/hooks/useSource";
 import { cx } from "@/lib/cx";
 import { ago, compact, CONTENT_KINDS, dateLabel, errorMessage, loaderLabel, loaderList, megabytes } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
-import { useRouteState, type ContentTarget } from "@/store/UiContext";
+import { useRestoreDetailScroll, useRouteState, type ContentTarget } from "@/store/UiContext";
 import type { ContentKind, Instance } from "@/types";
 import cs from "./content.module.css";
 import { fetchCompatibleVersions, label, useContent, type ContentItem } from "./useContent";
@@ -36,6 +36,7 @@ export function ContentDetail({
   onBack(): void;
   onOpenProject?(target: ContentTarget): void;
 }) {
+  useRestoreDetailScroll();
   const { kind, project: summary } = target;
   const id = summary.id;
   const project = useQuery({ queryKey: ["project", source.id, id], queryFn: () => sources.project(source.id, id) });
@@ -46,12 +47,10 @@ export function ContentDetail({
   const [tab, setTab] = useRouteState<Section>("content.tab", "description");
   const backLabel = useBackLabel();
   const [versionId, setVersionId] = useState("");
-  const top = useRef<HTMLDivElement>(null);
   const favorites = useFavorites(source.id, kind);
   const favorite = favorites.ids.has(id);
 
   useEffect(() => {
-    top.current?.scrollIntoView({ block: "start" });
     setVersionId("");
   }, [id]);
 
@@ -88,7 +87,6 @@ export function ContentDetail({
 
   return (
     <div className={s.packPage} style={{ "--pack": packColor(color) } as React.CSSProperties}>
-      <div ref={top} />
       <div className={s.packHero}>
         {banner && <img className={s.packHeroBg} src={banner} alt="" />}
         <div className={s.packHeroInner}>
@@ -231,7 +229,6 @@ function ManageCard(p: {
   onSelectVersion(id: string): void;
 }) {
   const { source, kind, projectId, projectTitle, instance, content, installedItem, versions, selectedVersion, onSelectVersion } = p;
-  const refresh = useLauncher((st) => st.refresh);
   const running = useLauncher((st) => st.snapshot?.running.includes(instance.id) ?? false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -283,9 +280,7 @@ function ManageCard(p: {
       } else {
         await sources.installContent(source.id, instance.id, kind, projectId, [...content.installedProjects], {
           version: selectedVersion.id,
-        });
-        await content.reload();
-        refresh();
+        }).finally(content.reload);
         toast(`Installed ${projectTitle} ${selectedVersion.number}`);
       }
     });
@@ -308,9 +303,7 @@ function ManageCard(p: {
     if (!installedItem || running) return;
     setActionError("");
     try {
-      await launcher.toggleContent(instance.id, kind, installedItem.file);
-      await content.reload();
-      refresh();
+      await launcher.toggleContent(instance.id, kind, installedItem.file).finally(() => content.reload(false));
     } catch (e) {
       setActionError(errorMessage(e));
     }
@@ -429,10 +422,7 @@ function ManageCard(p: {
                 <Button size="sm" icon="folder_open" disabled={running || itemBusy} onClick={() => runAction(() => launcher.openInstanceDir(instance.id, folder))}>
                   Open folder
                 </Button>
-                <Button size="sm" icon="refresh" loading={itemBusy || content.identifying} onClick={() => runAction(async () => {
-                  await content.reload();
-                  await refresh();
-                })}>
+                <Button size="sm" icon="refresh" loading={itemBusy || content.identifying} onClick={() => runAction(content.reload)}>
                   Refresh
                 </Button>
               </div>
@@ -493,9 +483,8 @@ function ManageCard(p: {
           if (!installedItem) return;
           launcher
             .deleteContent(instance.id, kind, installedItem.file)
+            .finally(content.reload)
             .then(() => {
-              content.reload();
-              refresh();
               toast(`Removed ${projectTitle}`, "info");
             })
             .catch((e) => setActionError(errorMessage(e)));

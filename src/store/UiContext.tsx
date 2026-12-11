@@ -1,5 +1,5 @@
-import { startTransition, useCallback, useEffect, useState, type SetStateAction } from "react";
-import { create } from "zustand";
+import { startTransition, useCallback, useEffect, useLayoutEffect, type SetStateAction } from "react";
+import { create, createStore, useStore, type StoreApi } from "zustand";
 import type { Hit } from "@/api/sources";
 import type { ContentKind } from "@/types";
 import { preloadView } from "@/views";
@@ -56,15 +56,15 @@ interface Entry {
   route: Route;
   scroll: number;
   /** Per-screen state (filters, tabs) kept by `useRouteState`. */
-  ui: Record<string, unknown>;
+  ui: StoreApi<Record<string, unknown>>;
 }
 
 // history.state carries only the key: WebKit throttles replaceState, so filter keystrokes must never touch history.
 const entries = new Map<string, Entry>();
 let seq = 0;
-const newEntry = (route: Route, ui: Entry["ui"] = {}) => {
+const newEntry = (route: Route, ui: Record<string, unknown> = {}) => {
   const key = `r${seq++}`;
-  entries.set(key, { route, scroll: 0, ui });
+  entries.set(key, { route, scroll: 0, ui: createStore(() => ({ ...ui })) });
   return key;
 };
 
@@ -82,6 +82,13 @@ let scroller: HTMLElement | null = null;
 /** The element whose scroll position each history entry remembers. */
 export const registerScroller = (el: HTMLElement | null) => void (scroller = el);
 export const savedScroll = (key: string) => entries.get(key)?.scroll ?? 0;
+
+/** A lazy detail can reveal after the shell's first scroll restoration was clamped. */
+export function useRestoreDetailScroll() {
+  useLayoutEffect(() => {
+    scroller?.scrollTo(0, savedScroll(useUi.getState().key));
+  }, []);
+}
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
@@ -104,11 +111,12 @@ let shown: At = pending;
 // Load the next view's chunk first, then swap: the old view stays up until the new one can render,
 // never an empty Suspense frame in between.
 function go(next: At) {
-  const prev = entries.get(shown.key);
-  if (prev && scroller) prev.scroll = scroller.scrollTop;
   pending = next;
   const swap = () => {
     if (pending !== next) return; // a later navigation won the race
+    const prev = entries.get(shown.key);
+    if (prev && scroller) prev.scroll = scroller.scrollTop;
+    if (stack[shown.idx] !== shown.key) entries.delete(shown.key);
     shown = next;
     startTransition(() => {
       useUi.setState({
@@ -138,9 +146,9 @@ export const useUi = create<UiState>((set) => ({
     const cur = entries.get(pending.key)!;
     if (sameRoute(cur.route, route)) return;
     // Within a section the list stays mounted under the detail page, so its filters carry over.
-    const key = newEntry(route, view === cur.route.view ? { ...cur.ui } : {});
+    const key = newEntry(route, view === cur.route.view ? cur.ui.getState() : undefined);
     const idx = pending.idx + 1;
-    for (const dead of stack.splice(idx)) entries.delete(dead);
+    for (const dead of stack.splice(idx)) if (dead !== shown.key) entries.delete(dead);
     stack.push(key);
     history.pushState({ key, idx }, "");
     go({ key, idx });
@@ -208,19 +216,16 @@ export const useRouteKey = () => useUi((s) => s.key);
 /** `useState` remembered by the current history entry: Back returns to it as it was left. `key` is unique per screen. */
 export function useRouteState<T>(key: string, initial: T): [T, (next: SetStateAction<T>) => void] {
   const entry = useRouteKey();
-  const [value, setValue] = useState<T>(() => {
-    const ui = entries.get(entry)?.ui;
-    return ui && key in ui ? (ui[key] as T) : initial;
-  });
+  const ui = entries.get(entry)!.ui;
+  const value = useStore(ui, (state) => key in state ? state[key] as T : initial);
   const set = useCallback(
     (next: SetStateAction<T>) =>
-      setValue((prev) => {
-        const v = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
-        const ui = entries.get(entry)?.ui;
-        if (ui) ui[key] = v;
-        return v;
+      ui.setState((state) => {
+        const previous = key in state ? state[key] as T : initial;
+        const value = typeof next === "function" ? (next as (p: T) => T)(previous) : next;
+        return Object.is(previous, value) ? state : { [key]: value };
       }),
-    [entry, key]
+    [ui, key, initial]
   );
   return [value, set];
 }

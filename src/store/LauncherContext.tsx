@@ -116,17 +116,19 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
 
   launch: async (id: string, world?: string) => {
+    if (get().busyId !== null || get().isRunning(id)) return;
     const { select, refresh } = get();
-    select(id);
     set({ error: null, busyId: id, progress: STARTING });
+    select(id);
     broadcast("game-launching", { instanceId: id });
     gameLogs.reset(id);
     // Backend reports every downloaded file (thousands for assets): commit at most once per frame.
     let latest = STARTING;
+    let active = true;
     const stages = launchStages(!!get().snapshot?.instances.find((i) => i.id === id)?.runtime);
     try {
       await launcher.launch(id, (e) => {
-        if (e.event !== "progress") return;
+        if (!active || e.event !== "progress") return;
         latest = advance(latest, e.data, stages);
         frame ||= requestAnimationFrame(() => {
           frame = 0;
@@ -138,10 +140,14 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       broadcast("game-exited", { instanceId: id, code: null });
       if (!(e instanceof BackendError && e.kind === "cancelled")) set({ error: { id, message: errorMessage(e) } });
     } finally {
+      active = false;
       cancelAnimationFrame(frame);
       frame = 0;
-      set({ busyId: null, progress: null });
-      await refresh();
+      try {
+        await refresh();
+      } finally {
+        set({ busyId: null, progress: null });
+      }
     }
   },
 
@@ -181,7 +187,7 @@ async function runImport(pending: PendingImport, run: (onProgress: (p: ImportPro
     const inst = await run((p) => imports.progress(id, p));
     const { select, refresh } = useLauncher.getState();
     select(inst.id);
-    await refresh();
+    await refresh().catch((error) => toast(errorMessage(error), "critical"));
     imports.dismiss(id);
     toast(`${inst.name} is ready to play`);
   } catch (e) {
@@ -196,12 +202,16 @@ export function useLauncherInit() {
   if (initError) throw initError;
 
   useEffect(() => {
+    let active = true;
     const { refresh } = useLauncher.getState();
     // Without the first snapshot there is nothing to show: rethrow into render so the app-level boundary offers a retry.
-    refresh().catch((e) => useLauncher.setState({ initError: e }));
+    refresh().catch((e) => {
+      if (active) useLauncher.setState({ initError: e });
+    });
     const unlisten = [
-      gameLogs.listen(),
+      gameLogs.listen(() => active),
       launcher.onGameExit(({ id, code }) => {
+        if (!active) return;
         broadcast("game-exited", { instanceId: id, code });
         if (!gameLogs.exited(id) && code) {
           useLauncher.setState({ error: { id, message: `Game crashed with exit code ${code}. Its log is in Console.` } });
@@ -209,7 +219,11 @@ export function useLauncherInit() {
         void refresh();
       }),
     ];
-    return () => unlisten.forEach((u) => void u.then((f) => f()));
+    unlisten.forEach((u) => void u.catch(console.error));
+    return () => {
+      active = false;
+      unlisten.forEach((u) => void u.then((f) => f(), () => {}));
+    };
   }, []);
 }
 
@@ -222,7 +236,8 @@ export function useSelectedInstance(): Instance | undefined {
   const selectedId = useLauncher((s) => s.selectedId);
   return useMemo(() => {
     if (!instances?.length) return undefined;
-    return instances.find((i) => i.id === selectedId) ?? [...instances].sort((a, b) => recency(b) - recency(a))[0];
+    return instances.find((i) => i.id === selectedId)
+      ?? instances.reduce((latest, i) => recency(i) > recency(latest) ? i : latest);
   }, [instances, selectedId]);
 }
 

@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
-import { lazy, Suspense, useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Titlebar } from "@/components/layout/Titlebar";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { Toaster } from "@/components/ui/Toast";
 import { ManualDownloadsDialog } from "@/features/modpacks/ManualDownloadsDialog";
+import { reloadContent } from "@/features/content/contentQueries";
 import { PluginHost } from "@/plugins/PluginHost";
 import { PluginPage } from "@/plugins/PluginPage";
 import { useLauncher, useLauncherInit } from "@/store/LauncherContext";
@@ -34,6 +35,17 @@ function NewInstanceModal() {
 function Shell() {
   useLauncherInit();
   useUiInit();
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = listen<string>("instance-changed", ({ payload }) => {
+      if (active) void reloadContent(queryClient, payload);
+    });
+    void unsubscribe.catch(console.error);
+    return () => {
+      active = false;
+      void unsubscribe.then((stop) => stop(), () => {});
+    };
+  }, []);
   const view = useUi((st) => st.route.view);
   const key = useRouteKey();
   const [, plugin, page] = view.split(":");
@@ -43,6 +55,7 @@ function Shell() {
   useLayoutEffect(() => {
     registerScroller(main.current);
     main.current?.scrollTo(0, savedScroll(key));
+    return () => registerScroller(null);
   }, [key]);
   return (
     <>
@@ -68,15 +81,9 @@ function Shell() {
 // Remote catalog data (content sources): cached for the session, refetched only when stale.
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000, retry: 1, refetchOnWindowFocus: false } } });
 
-// A plugin changed an instance's files or settings: reload what the UI shows of it.
-void listen<string>("instance-changed", (e) => {
-  void queryClient.invalidateQueries({ queryKey: ["content", e.payload] });
-  void useLauncher.getState().refresh();
-});
-
 export function App() {
   return (
-    <ErrorBoundary full>
+    <ErrorBoundary full onReset={() => useLauncher.setState({ initError: null })}>
       <QueryClientProvider client={queryClient}>
         <Shell />
       </QueryClientProvider>

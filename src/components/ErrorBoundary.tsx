@@ -10,6 +10,7 @@ interface Props {
   children: ReactNode;
   /** Whole window: the titlebar is gone with the tree, so the fallback brings its own drag strip and close button. */
   full?: boolean;
+  onReset?(): void;
 }
 
 /** Catches render crashes (and errors rethrown into render) so one broken screen doesn't blank the launcher. */
@@ -27,7 +28,10 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
-    return <Fallback error={error} full={this.props.full} onReset={() => this.setState({ error: null })} />;
+    return <Fallback error={error} full={this.props.full} onReset={() => {
+      this.props.onReset?.();
+      this.setState({ error: null });
+    }} />;
   }
 }
 

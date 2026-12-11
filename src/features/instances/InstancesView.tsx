@@ -57,10 +57,19 @@ export function InstancesView() {
   );
   const groupNames = useMemo(() => [...new Set(all.map((i) => i.group).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [all]);
   // Ungrouped first, then groups by name; without groups the list stays flat.
-  const sections = useMemo(
-    () => (groupNames.length ? ["", ...groupNames].map((g) => ({ group: g, items: list.filter((i) => i.group === g) })).filter((x) => x.items.length) : []),
-    [groupNames, list]
-  );
+  const sections = useMemo(() => {
+    if (!groupNames.length) return [];
+    const groups = new Map<string, Instance[]>();
+    for (const instance of list) {
+      const items = groups.get(instance.group);
+      if (items) items.push(instance);
+      else groups.set(instance.group, [instance]);
+    }
+    return ["", ...groupNames].flatMap((group) => {
+      const items = groups.get(group);
+      return items ? [{ group, items }] : [];
+    });
+  }, [groupNames, list]);
   const importFile = () =>
     pickFile({ filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }] }).then((path) => path && startFileImport(path));
 

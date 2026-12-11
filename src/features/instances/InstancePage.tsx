@@ -10,7 +10,7 @@ import { lastPlayed, loaderIcon, loaderLabel, playTime } from "@/lib/format";
 import { usePluginTabs, useSourceEnabled } from "@/hooks/useSource";
 import { openInstanceTab } from "@/store/instanceTab";
 import { useLauncher } from "@/store/LauncherContext";
-import { useUi } from "@/store/UiContext";
+import { useRestoreDetailScroll, useUi } from "@/store/UiContext";
 import { useBackLabel } from "@/components/layout/Sidebar";
 import type { Instance } from "@/types";
 // The page reuses the modpack hero.
@@ -19,6 +19,7 @@ import s from "@/features/modpacks/modpacks.module.css";
 
 /** One instance: header with launch, then its mods, resource packs and shaders. */
 export function InstancePage({ instance: i, onBack }: { instance: Instance; onBack(): void }) {
+  useRestoreDetailScroll();
   const launch = useLauncher((st) => st.launch);
   const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
   const starting = useLauncher((st) => st.busyId === i.id);
