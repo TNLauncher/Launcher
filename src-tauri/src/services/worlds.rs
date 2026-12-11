@@ -51,17 +51,22 @@ pub fn delete(state: &AppState, id: &str, folder: &str) -> Result<()> {
 pub fn copy(state: &AppState, id: &str, folder: &str) -> Result<String> {
     let src = world_dir(state, id, folder)?;
     let saves = saves(state, id)?;
-    let name = (1..)
-        .map(|n| if n == 1 { format!("{folder} (copy)") } else { format!("{folder} (copy {n})") })
-        .find(|n| !saves.join(n).exists())
-        .expect("some name is free");
-    let dst = saves.join(&name);
-    // `session.lock` is held by a running game; the copy needs none.
-    if let Err(e) = instances::copy_dir(&src, &dst, &["session.lock"]) {
-        let _ = std::fs::remove_dir_all(&dst);
-        return Err(e);
+    for n in 1.. {
+        let name = if n == 1 { format!("{folder} (copy)") } else { format!("{folder} (copy {n})") };
+        let dst = saves.join(&name);
+        match std::fs::create_dir(&dst) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+        // `session.lock` is held by a running game; the copy needs none.
+        if let Err(e) = instances::copy_dir(&src, &dst, &["session.lock"]) {
+            let _ = std::fs::remove_dir_all(&dst);
+            return Err(e);
+        }
+        return Ok(name);
     }
-    Ok(name)
+    unreachable!()
 }
 
 #[cfg(test)]

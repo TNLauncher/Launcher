@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use tauri::{Manager, State};
 
 #[tauri::command]
-pub fn list_content(state: State<'_, AppState>, id: String, kind: ContentKind) -> Result<Vec<ModFile>> {
-    content::list(&state, &id, kind)
+pub async fn list_content(app: tauri::AppHandle, id: String, kind: ContentKind) -> Result<Vec<ModFile>> {
+    tauri::async_runtime::spawn_blocking(move || content::list(&app.state::<AppState>(), &id, kind)).await?
 }
 
 /// Files of one kind the source recognises, by file name. Hashing reads every file, so it runs off the main thread.

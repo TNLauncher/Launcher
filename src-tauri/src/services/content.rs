@@ -293,16 +293,27 @@ pub async fn install(
             }
             None => (new_plain.to_string(), None, None),
         };
-        http::download(&state.http, &file.url, &dir.join(&target_name), None).await?;
-        if let Some((old_entry, new_entry)) = swap_pack_entry {
-            let instance_dir = state.paths.instance_dir(id)?;
-            let _ = replace_pack_entry(&instance_dir, kind, &old_entry, &new_entry);
-        }
-        if let Some(old) = old_to_remove {
-            let _ = std::fs::remove_file(dir.join(old));
+        let target = dir.join(&target_name);
+        let size = (file.size != 0).then_some(file.size);
+        if wanted_version.is_some() || replace_file.is_some() {
+            http::download_replacing(&state.http, &file.url, &target, size).await?;
+        } else {
+            http::download(&state.http, &file.url, &target, size).await?;
         }
         if kind == ContentKind::Mod {
             state.mod_counts.lock().unwrap().remove(id);
+        }
+        if let Some((old_entry, new_entry)) = swap_pack_entry {
+            let instance_dir = state.paths.instance_dir(id)?;
+            replace_pack_entry(&instance_dir, kind, &old_entry, &new_entry)?;
+        }
+        if let Some(old) = old_to_remove {
+            match std::fs::remove_file(dir.join(old)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        if kind == ContentKind::Mod {
             queue.extend(
                 picked
                     .dependencies

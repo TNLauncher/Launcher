@@ -12,7 +12,6 @@ use crate::paths::safe_rel;
 use crate::services::instances;
 use crate::state::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use futures_util::future::{AbortHandle, Abortable};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Seek};
@@ -43,7 +42,7 @@ pub struct ImportProgress {
 pub struct ManualFile {
     pub name: String,
     pub page: String,
-    /// Found in Downloads and moved into the instance.
+    /// Found in Downloads and copied into the instance.
     pub done: bool,
 }
 
@@ -77,9 +76,9 @@ pub(crate) fn file_name(f: &PackFile) -> String {
     Path::new(&f.path).file_name().map_or(f.path.clone(), |n| n.to_string_lossy().into())
 }
 
-/// Moves each hand-downloaded file from `downloads` into `dir` as it appears, until none is left; `moved` gets its index.
-// ponytail: polls by exact file name; a browser's "name (1).jar" rename is not matched, a file watcher could replace the poll.
-async fn collect_manual(files: &[PackFile], downloads: Option<&Path>, dir: &Path, moved: &(dyn Fn(usize) + Sync)) -> Result<()> {
+/// Copies each hand-downloaded file into `dir` as it appears, keeping Downloads available for a retry.
+// shortcut: polls for exact file names, support renamed downloads if browsers routinely add a suffix.
+async fn collect_manual(files: &[PackFile], downloads: Option<&Path>, dir: &Path, copied: &(dyn Fn(usize) + Sync)) -> Result<()> {
     if files.is_empty() {
         return Ok(());
     }
@@ -88,19 +87,28 @@ async fn collect_manual(files: &[PackFile], downloads: Option<&Path>, dir: &Path
     loop {
         let mut still = vec![];
         for i in left {
-            let src = downloads.join(file_name(&files[i]));
+            let file = &files[i];
+            let name = file_name(file);
+            let src = downloads.join(&name);
             // Browsers write to a temporary name and rename when done, so the final name means a whole file.
             if !src.is_file() {
                 still.push(i);
                 continue;
             }
-            let out = dir.join(safe_rel(&files[i].path)?);
+            let out = dir.join(safe_rel(&file.path)?);
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            // Across filesystems a rename fails: copy, then remove the original.
-            std::fs::rename(&src, &out).or_else(|_| std::fs::copy(&src, &out).and_then(|_| std::fs::remove_file(&src)))?;
-            moved(i);
+            let size = std::fs::copy(&src, &out)?;
+            if file.size.is_some_and(|expected| size != expected) {
+                return Err(AppError::Invalid(format!("{name} in Downloads has the wrong size")));
+            }
+            if let Some(expected) = &file.sha1 {
+                if !http::sha1_file(&out).await?.eq_ignore_ascii_case(expected) {
+                    return Err(AppError::Invalid(format!("{name} in Downloads does not match its checksum")));
+                }
+            }
+            copied(i);
         }
         if still.is_empty() {
             return Ok(());
@@ -203,22 +211,13 @@ pub async fn import(
     downloads: Option<&Path>,
     progress: &(dyn Fn(ImportProgress) + Sync),
 ) -> Result<Instance> {
-    let (handle, reg) = AbortHandle::new_pair();
-    state.imports.lock().unwrap().insert(project.into(), handle);
-    let result = Abortable::new(install(state, source_id, project, version, downloads, progress), reg).await;
-    state.imports.lock().unwrap().remove(project);
-    result.unwrap_or(Err(AppError::Cancelled))
+    state.imports.run(project, install(state, source_id, project, version, downloads, progress)).await
 }
 
 /// Installs a modpack archive from disk as a new instance: the first enabled plugin that reads its
 /// manifest (a content source's `planPack` or an importer) plans it. [`cancel`] with the path stops it.
 pub async fn import_file(state: &AppState, path: &Path, downloads: Option<&Path>, progress: &(dyn Fn(ImportProgress) + Sync)) -> Result<Instance> {
-    let key = path.to_string_lossy().into_owned();
-    let (handle, reg) = AbortHandle::new_pair();
-    state.imports.lock().unwrap().insert(key.clone(), handle);
-    let result = Abortable::new(install_file(state, path, downloads, progress), reg).await;
-    state.imports.lock().unwrap().remove(&key);
-    result.unwrap_or(Err(AppError::Cancelled))
+    state.imports.run(&path.to_string_lossy(), install_file(state, path, downloads, progress)).await
 }
 
 async fn install_file(state: &AppState, path: &Path, downloads: Option<&Path>, progress: &(dyn Fn(ImportProgress) + Sync)) -> Result<Instance> {
@@ -240,9 +239,7 @@ async fn install_file(state: &AppState, path: &Path, downloads: Option<&Path>, p
 
 /// Stops the import of `project`, if one is running.
 pub fn cancel(state: &AppState, project: &str) {
-    if let Some(h) = state.imports.lock().unwrap().remove(project) {
-        h.abort();
-    }
+    state.imports.cancel(project);
 }
 
 /// A modpack version's archive and the plan its source reads from it.
@@ -341,11 +338,12 @@ async fn unpack(
     };
     update(&|_| {});
     let ticked = |done: usize, total: usize| update(&|p| (p.done, p.total) = (done, total));
-    let moved = |i: usize| update(&|p| p.manual[i].done = true);
+    let copied = |i: usize| update(&|p| p.manual[i].done = true);
     // The user fetches blocked files while the rest downloads.
-    let (downloaded, collected) = futures_util::join!(http::download_all(&state.http, jobs, http::Check::Size, &ticked), collect_manual(&manual, downloads, &dir, &moved));
-    downloaded?;
-    collected?;
+    futures_util::try_join!(
+        http::download_all(&state.http, jobs, http::Check::Size, &ticked),
+        collect_manual(&manual, downloads, &dir, &copied)
+    )?;
     extract_overrides(archive, &dir, &plan.overrides)?;
     std::fs::write(dir.join(PACK_FILES), listed)?;
     instances::add(state, &instance)?;
@@ -376,18 +374,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn moves_manual_downloads() {
+    async fn copies_manual_downloads_and_keeps_originals() {
         let root = std::env::temp_dir().join(format!("tn-manual-{}", std::process::id()));
         let (dl, dir) = (root.join("dl"), root.join("inst"));
         std::fs::create_dir_all(&dl).unwrap();
         std::fs::write(dl.join("a.jar"), b"a").unwrap();
-        let files = [PackFile { path: "mods/a.jar".into(), urls: vec![], size: None, page: Some("https://x".into()), sha1: None }];
-        let moved = Mutex::new(vec![]);
-        collect_manual(&files, Some(&dl), &dir, &|i| moved.lock().unwrap().push(i)).await.unwrap();
-        assert_eq!(*moved.lock().unwrap(), [0]);
+        let mut files = [PackFile { path: "mods/a.jar".into(), urls: vec![], size: Some(1), page: Some("https://x".into()), sha1: Some(http::sha1_file(&dl.join("a.jar")).await.unwrap()) }];
+        let copied = Mutex::new(vec![]);
+        collect_manual(&files, Some(&dl), &dir, &|i| copied.lock().unwrap().push(i)).await.unwrap();
+        assert_eq!(*copied.lock().unwrap(), [0]);
         assert_eq!(std::fs::read(dir.join("mods/a.jar")).unwrap(), b"a");
-        assert!(!dl.join("a.jar").exists());
+        std::fs::write(dl.join("a.jar"), b"b").unwrap();
+        assert!(collect_manual(&files, Some(&dl), &dir, &|_| panic!("wrong checksum")).await.is_err());
+        files[0].size = Some(2);
+        assert!(collect_manual(&files, Some(&dl), &dir, &|_| panic!("wrong size")).await.is_err());
+        drop(Cleanup(Some(&dir)));
+        assert_eq!(std::fs::read(dl.join("a.jar")).unwrap(), b"b");
         assert!(collect_manual(&files, None, &dir, &|_| {}).await.is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_does_not_wait_for_missing_manual_files() {
+        use crate::plugins::{bridge::Bridge, Registry};
+        let root = std::env::temp_dir().join(format!("tn-import-partial-{}", std::process::id()));
+        let plugins = root.join("plugins");
+        let downloads = root.join("downloads");
+        std::fs::create_dir_all(plugins.join("imp")).unwrap();
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("manual.jar"), "keep").unwrap();
+        let (url, server) = http::tests::serve_downloads(vec!["automatic"]);
+        let manifest = serde_json::json!({
+            "id": "imp", "name": "Imp", "version": "1", "api": 1,
+            "permissions": { "downloads": [url] }, "contributes": { "importer": true },
+        });
+        std::fs::write(plugins.join("imp/manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(plugins.join("imp/main.js"), "").unwrap();
+        let state = AppState::new(root.clone()).unwrap();
+        *state.plugins.write().unwrap() = Registry::load(&[(plugins, false)], vec![], Arc::new(Bridge::new(|_| {})));
+        let plugin = plugins::enabled(&state, "imp").unwrap();
+        let manual = |name: &str| PackFile { path: format!("mods/{name}"), urls: vec![], size: None, sha1: None, page: Some("https://example.test/".into()) };
+        let plan = PackPlan {
+            name: "Pack".into(), game_version: "1.21".into(), loader: String::new(), loader_version: String::new(), overrides: vec![],
+            files: vec![
+                manual("manual.jar"), manual("missing.jar"),
+                PackFile { path: "mods/manual.jar/automatic.jar".into(), urls: vec![url], size: None, sha1: None, page: None },
+            ],
+        };
+        let archive = Archive::Bytes(vec![]);
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            unpack(&state, &plugin, &archive, plan, None, String::new(), Some(&downloads), &|_| {}),
+        ).await.expect("the first download error must end the import");
+        assert!(matches!(result, Err(AppError::Io(_))));
+        server.join().unwrap();
+        assert_eq!(std::fs::read_to_string(downloads.join("manual.jar")).unwrap(), "keep");
+        assert!(instances::list(&state).is_empty());
+        assert_eq!(std::fs::read_dir(root.join("instances")).unwrap().count(), 0);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -6,7 +6,6 @@ use crate::minecraft::{command, install, java, loader, version, Progress, Stage}
 use crate::models::{AfterLaunch, Instance, Loader, Settings};
 use crate::state::AppState;
 use crate::storage;
-use futures_util::future::{AbortHandle, Abortable};
 use serde::Serialize;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -101,27 +100,23 @@ pub async fn launch(app: &AppHandle, id: &str, world: Option<&str>, on_event: Ch
     // Before registering, so a second launch of a busy instance can't replace the first one's handle.
     let guard = RunningGuard::acquire(app, id)?;
     let state = app.state::<AppState>();
-    let (handle, reg) = AbortHandle::new_pair();
-    state.launches.lock().unwrap().insert(id.into(), handle);
-    let result = Abortable::new(run(app, id, world, on_event, guard), reg).await;
-    state.launches.lock().unwrap().remove(id);
-    let result = result.unwrap_or(Err(AppError::Cancelled));
-    // Kept where `readLog` looks, so the Repair plugin can tell what broke before the game started.
-    if let Err(e) = &result {
-        if !matches!(e, AppError::Cancelled) {
-            if let Ok(dir) = state.paths.instance_dir(id) {
-                let _ = std::fs::write(dir.join("launcher.log"), format!("TNLauncher: launch failed\n{e}\n"));
+    state.launches.run(id, async {
+        let result = run(app, id, world, on_event, guard).await;
+        // Kept where `readLog` looks, so the Repair plugin can tell what broke before the game started.
+        if let Err(e) = &result {
+            if !matches!(e, AppError::Cancelled) {
+                if let Ok(dir) = state.paths.instance_dir(id) {
+                    let _ = std::fs::write(dir.join("launcher.log"), format!("TNLauncher: launch failed\n{e}\n"));
+                }
             }
         }
-    }
-    result
+        result
+    }).await
 }
 
 /// Stops the launch of `id` if it is still installing; the game itself is stopped with [`stop`].
 pub fn cancel(state: &AppState, id: &str) {
-    if let Some(h) = state.launches.lock().unwrap().remove(id) {
-        h.abort();
-    }
+    state.launches.cancel(id);
 }
 
 async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<LaunchEvent>, guard: RunningGuard) -> Result<()> {
@@ -187,19 +182,19 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
     // The account goes over a pipe, never the command line; closing it tells the game it has all of it.
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
         if let Err(e) = pipe.write_all(text.as_bytes()) {
-            let _ = child.kill();
+            if child.kill().is_ok() {
+                let _ = child.wait();
+            }
             return Err(AppError::Unsupported(format!("Could not hand the account to the game: {e}")));
         }
     }
 
     let readers = [
         pipe(app, id, child.stdout.take().expect("piped"), log.clone(), false),
-        pipe(app, id, child.stderr.take().expect("piped"), log, true),
+        pipe(app, id, child.stderr.take().expect("piped"), log.clone(), true),
     ];
-    state.games.lock().unwrap().insert(id.to_string(), child);
-
     let started = now();
-    instances::update(&state, id, |i| i.last_played = started)?;
+    register_game(&state, id, child, started, &log);
     let _ = on_event.send(LaunchEvent::Started);
     apply_after_launch(app, settings.after_launch);
 
@@ -211,7 +206,12 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
         let state = app.state::<AppState>();
         let child = state.games.lock().unwrap().remove(&id);
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
-        let _ = instances::update(&state, &id, |i| i.play_seconds += now().saturating_sub(started));
+        if let Err(e) = instances::update(&state, &id, |i| {
+            i.last_played = started;
+            i.play_seconds += now().saturating_sub(started);
+        }) {
+            let _ = writeln!(&*log, "TNLauncher: could not record the game session: {e}");
+        }
         drop(guard);
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.show();
@@ -219,6 +219,13 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
         let _ = app.emit(crate::events::GAME_EXIT, GameExit { id, code });
     });
     Ok(())
+}
+
+fn register_game(state: &AppState, id: &str, child: std::process::Child, started: u64, mut log: &File) {
+    state.games.lock().unwrap().insert(id.to_string(), child);
+    if let Err(e) = instances::update(state, id, |i| i.last_played = started) {
+        let _ = writeln!(log, "TNLauncher: could not record the start time: {e}");
+    }
 }
 
 /// Tees one output stream into `launcher.log` and the `game-log` event, line by line.
@@ -253,5 +260,28 @@ fn apply_after_launch(app: &AppHandle, action: AfterLaunch) {
         }
         AfterLaunch::Close => app.exit(0),
         AfterLaunch::Keep => {}
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_started_game_can_still_be_stopped_if_session_metadata_cannot_be_saved() {
+        let root = std::env::temp_dir().join(format!("tn-start-save-error-{}", std::process::id()));
+        let state = AppState::new(root.clone()).unwrap();
+        let log_path = root.join("launcher.log");
+        let log = File::create(&log_path).unwrap();
+        let child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        register_game(&state, "missing", child, now(), &log);
+        let stopped = stop(&state, "missing");
+        let mut child = state.games.lock().unwrap().remove("missing").unwrap();
+        let _ = child.kill();
+        child.wait().unwrap();
+        stopped.unwrap();
+        drop(log);
+        assert!(std::fs::read_to_string(log_path).unwrap().contains("could not record the start time"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

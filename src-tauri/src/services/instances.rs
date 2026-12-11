@@ -5,7 +5,7 @@ use crate::state::AppState;
 use crate::storage;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Launcher files of a running or past session, not part of the instance itself.
 const SESSION_FILES: [&str; 2] = [".natives", "launcher.log"];
@@ -85,16 +85,24 @@ pub fn copy(state: &AppState, id: &str) -> Result<Instance> {
     let fresh = new(&format!("{} (copy)", src.name), &src.version, src.loader, src.loader_version.clone());
     let copy = Instance { id: fresh.id, name: fresh.name, created: fresh.created, last_played: 0, play_seconds: 0, ..src };
     let dir = state.paths.instance_dir(&copy.id)?;
-    if let Err(e) = copy_dir(&state.paths.instance_dir(id)?, &dir, &SESSION_FILES) {
+    if let Err(e) = copy_dir(&state.paths.instance_dir(id)?, &dir, &SESSION_FILES).and_then(|()| add(state, &copy)) {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(e);
     }
-    add(state, &copy)?;
     Ok(copy)
 }
 
 /// Copies `from` into `to` recursively, leaving out top-level entries named in `skip`.
 pub(crate) fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    copy_tree(&from.canonicalize()?, to, skip, &to.canonicalize()?, &mut Vec::new())
+}
+
+fn copy_tree(from: &Path, to: &Path, skip: &[&str], destination: &Path, ancestors: &mut Vec<PathBuf>) -> Result<()> {
+    if destination.starts_with(from) || from.starts_with(destination) || ancestors.iter().any(|ancestor| ancestor == from) {
+        return Err(AppError::Invalid(format!("Cannot copy a directory back into itself: {}", from.display())));
+    }
+    ancestors.push(from.to_path_buf());
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -102,15 +110,39 @@ pub(crate) fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
         if skip.iter().any(|s| name == *s) {
             continue;
         }
-        let (src, dst) = (entry.path(), to.join(&name));
-        // Symlinks are copied as what they point to; a link loop would recurse, which game dirs do not have.
-        if src.is_dir() {
-            copy_dir(&src, &dst, &[])?;
+        let (mut src, dst) = (entry.path(), to.join(&name));
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            src = src.canonicalize()?;
+        }
+        if kind.is_dir() || (kind.is_symlink() && src.is_dir()) {
+            copy_tree(&src, &dst, &[], destination, ancestors)?;
         } else {
             std::fs::copy(&src, &dst)?;
         }
     }
+    ancestors.pop();
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copying_a_link_to_an_ancestor_fails_and_keeps_the_source() {
+        let root = std::env::temp_dir().join(format!("tn-copy-loop-{}", std::process::id()));
+        let state = AppState::new(root.clone()).unwrap();
+        let instance = new("Original", "1.21", Loader::Vanilla, String::new());
+        add(&state, &instance).unwrap();
+        let src = state.paths.instance_dir(&instance.id).unwrap();
+        std::os::unix::fs::symlink(&src, src.join("loop")).unwrap();
+        assert!(matches!(copy(&state, &instance.id), Err(AppError::Invalid(_))));
+        assert_eq!(list(&state).len(), 1);
+        assert_eq!(std::fs::read_dir(src.parent().unwrap()).unwrap().count(), 1);
+        assert!(src.join("loop").is_dir());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 pub fn delete(state: &AppState, id: &str) -> Result<()> {

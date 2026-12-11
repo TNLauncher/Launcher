@@ -84,15 +84,27 @@ pub async fn download(c: &reqwest::Client, url: &str, path: &Path, size: Option<
     fetch(c, &Job { url: url.into(), path: path.into(), size, sha1: None }, Check::Size).await.map(drop)
 }
 
+/// Fetch an explicitly selected version even if another version has the same file name.
+pub(crate) async fn download_replacing(c: &reqwest::Client, url: &str, path: &Path, size: Option<u64>) -> Result<()> {
+    let job = Job { url: url.into(), path: path.into(), size, sha1: None };
+    fetch_to_path(c, &job, None).await
+}
+
 /// Downloads the job unless the file on disk passes `check`. Returns whether it was downloaded.
 pub async fn fetch(c: &reqwest::Client, job: &Job, check: Check) -> Result<bool> {
     if intact(job, check).await {
         return Ok(false);
     }
+    fetch_to_path(c, job, Some(check)).await?;
+    Ok(true)
+}
+
+async fn fetch_to_path(c: &reqwest::Client, job: &Job, accept_existing: Option<Check>) -> Result<()> {
     let mut attempt = 0;
     let bytes = loop {
         attempt += 1;
         let got = fetch_bytes(c, &job.url).await.and_then(|b| match &job.sha1 {
+            _ if job.size.is_some_and(|size| b.len() as u64 != size) => Err(AppError::Invalid(format!("{} has the wrong size", job.url))),
             // A mirror or a dropped connection can hand over the wrong bytes with a 200.
             Some(want) if !hex(&Sha1::digest(&b)).eq_ignore_ascii_case(want) => Err(AppError::Invalid(format!("{} does not match its checksum", job.url))),
             _ => Ok(b),
@@ -107,15 +119,21 @@ pub async fn fetch(c: &reqwest::Client, job: &Job, check: Check) -> Result<bool>
         tokio::fs::create_dir_all(dir).await?;
     }
     let tmp = part_path(&job.path);
-    tokio::fs::write(&tmp, &bytes).await?;
+    if let Err(e) = tokio::fs::write(&tmp, &bytes).await {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     if let Err(e) = tokio::fs::rename(&tmp, &job.path).await {
         let _ = tokio::fs::remove_file(&tmp).await;
         // Another launch put the same file in place first, or holds it open (Windows).
-        if !intact(job, Check::Size).await {
-            return Err(e.into());
+        if let Some(check) = accept_existing {
+            if intact(job, check).await {
+                return Ok(());
+            }
         }
+        return Err(e.into());
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Unique temp name for a download in progress: `jimage.dll` and `jimage.exe` download side by side, and two
@@ -161,8 +179,44 @@ pub async fn download_all(c: &reqwest::Client, jobs: Vec<Job>, check: Check, tic
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    pub(crate) fn serve_downloads(bodies: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for body in bodies {
+                let (mut client, _) = listener.accept().unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut reader = BufReader::new(&client);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                write!(client, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        (url, server)
+    }
+
+    #[tokio::test]
+    async fn replacing_downloads_same_name_and_preserves_it_on_failure() {
+        let path = std::env::temp_dir().join(format!("tn-replace-download-{}.jar", std::process::id()));
+        std::fs::write(&path, "old").unwrap();
+        let client = reqwest::Client::new();
+        let (url, server) = serve_downloads(vec!["new"]);
+        download_replacing(&client, &url, &path, Some(3)).await.unwrap();
+        server.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+
+        let (url, server) = serve_downloads(vec!["invalid"; ATTEMPTS as usize]);
+        assert!(download_replacing(&client, &url, &path, Some(3)).await.is_err());
+        server.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn part_files_never_collide() {

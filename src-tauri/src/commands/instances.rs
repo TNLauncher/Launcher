@@ -100,8 +100,8 @@ pub fn set_instance_group(state: State<'_, AppState>, id: String, group: String)
 }
 
 #[tauri::command]
-pub fn delete_instance(state: State<'_, AppState>, id: String) -> Result<()> {
-    instances::delete(&state, &id)
+pub async fn delete_instance(app: AppHandle, id: String) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || instances::delete(&app.state::<AppState>(), &id)).await?
 }
 
 /// Opens the instance folder (or one of its content folders) in the file manager.
@@ -115,8 +115,8 @@ pub fn open_instance_dir(app: AppHandle, state: State<'_, AppState>, id: String,
 }
 
 #[tauri::command]
-pub fn list_screenshots(state: State<'_, AppState>, id: String) -> Result<Vec<Screenshot>> {
-    screenshots::list(&state, &id)
+pub async fn list_screenshots(app: AppHandle, id: String) -> Result<Vec<Screenshot>> {
+    tauri::async_runtime::spawn_blocking(move || screenshots::list(&app.state::<AppState>(), &id)).await?
 }
 
 #[tauri::command]
@@ -145,8 +145,8 @@ pub async fn mod_icon(app: tauri::AppHandle, id: String, file: String) -> Result
 }
 
 #[tauri::command]
-pub fn list_worlds(state: State<'_, AppState>, id: String) -> Result<Vec<World>> {
-    worlds::list(&state, &id)
+pub async fn list_worlds(app: AppHandle, id: String) -> Result<Vec<World>> {
+    tauri::async_runtime::spawn_blocking(move || worlds::list(&app.state::<AppState>(), &id)).await?
 }
 
 /// The world's `icon.png` bytes.
@@ -156,8 +156,8 @@ pub fn world_icon(state: State<'_, AppState>, id: String, folder: String) -> Res
 }
 
 #[tauri::command]
-pub fn delete_world(state: State<'_, AppState>, id: String, folder: String) -> Result<()> {
-    worlds::delete(&state, &id, &folder)
+pub async fn delete_world(app: AppHandle, id: String, folder: String) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || worlds::delete(&app.state::<AppState>(), &id, &folder)).await?
 }
 
 /// Resolves with the copy's folder name.
