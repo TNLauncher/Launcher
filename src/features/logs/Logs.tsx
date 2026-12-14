@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { compact, errorMessage } from "@/lib/format";
 import { appendRow, emptyRows, gameLogs, useGameLog, type LogRow, type LogRows } from "@/store/gameLogs";
 import { useLauncher } from "@/store/LauncherContext";
+import { useInstanceTabFocus } from "@/store/instanceTab";
 import s from "./logs.module.css";
 
 type Kind = "log" | "crash";
@@ -40,6 +41,12 @@ function classify(text: string): LogRows {
 /** The game log and crash report of one instance. Sharing them is left to plugins (mclogs adds a tab). */
 export function Logs({ instanceId }: { instanceId: string }) {
   const log = useGameLog(instanceId);
+  const layout = useRef<HTMLDivElement>(null);
+  const requested = useInstanceTabFocus(instanceId);
+  const failure = useLauncher((st) => st.error?.id === instanceId ? st.error : null);
+  useEffect(() => {
+    if (!requested || requested === "logs") layout.current?.scrollIntoView({ block: "nearest" });
+  }, [instanceId, requested, failure]);
   const running = useLauncher((st) => st.snapshot?.running.includes(instanceId) ?? false);
   // A finished session may leave a new crash report.
   const crash = useQuery({ queryKey: ["crash-report", instanceId, running], queryFn: () => launcher.readCrashReport(instanceId) });
@@ -56,7 +63,7 @@ export function Logs({ instanceId }: { instanceId: string }) {
   const selected: Kind = picked === "log" || !crashRows.all.length ? "log" : "crash";
 
   return (
-    <div className={s.layout}>
+    <div ref={layout} className={s.layout}>
       <section className={s.pane} aria-labelledby="logs-title">
         <div className={s.head}>
           <h3 id="logs-title">Logs</h3>

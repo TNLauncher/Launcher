@@ -6,6 +6,7 @@ import { Banner, Button, Chip, EmptyState, Icon, IconButton, Loading, Meta, Pill
 import { cx } from "@/lib/cx";
 import { LOADERS, recency } from "@/lib/format";
 import { imports as importStore, useImportProgress, useImports, type PendingImport } from "@/store/imports";
+import { openInstanceTab } from "@/store/instanceTab";
 import { useLauncher } from "@/store/LauncherContext";
 import { useRouteState, useUi } from "@/store/UiContext";
 import type { Instance, Loader } from "@/types";
@@ -73,6 +74,7 @@ export function InstancesView() {
   const importFile = () =>
     pickFile({ filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }] }).then((path) => path && startFileImport(path));
 
+  const failed = error && all.find((i) => i.id === error.id);
   const opened = openedId ? all.find((i) => i.id === openedId) : undefined;
   const openInstance = useCallback((id: string) => navigate("instances", { instance: id }), [navigate]);
 
@@ -84,7 +86,8 @@ export function InstancesView() {
         </Suspense>
       )}
       <div className={s.page} hidden={!!opened} onPointerOver={loadPage} onFocus={loadPage}>
-        {error && <Banner message={error.message} onRetry={() => launch(error.id, error.world)} onDismiss={clearError} />}
+        {error && failed && <Banner message={`${failed.name} · ${error.message}`} onLogs={() => openInstanceTab(failed.id, "logs")}
+          onRetry={() => launch(failed.id, error.world)} onDismiss={clearError} />}
         <div className={s.toolbar}>
           <div className={s.toolbarLeft}>
             <SearchInput className={s.search} label="Filter instances" value={query} onChange={setQuery} />

@@ -230,7 +230,7 @@
     const logsTab = await wait(() => [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes("Logs")));
     logsTab.click();
     const lines = await wait(() => document.querySelector('[role="log"]'));
-    lines.scrollIntoView({ block: "center", behavior: "instant" });
+    await wait(() => lines.lastElementChild && lines.getBoundingClientRect().bottom <= innerHeight);
     await wait(() => {
       if (lines.scrollTop > 0 && lines.scrollHeight - lines.clientHeight - lines.scrollTop < 2) return true;
       lines.scrollTop = lines.scrollHeight;

@@ -86,7 +86,7 @@ export function InstancePage({ instance: i, onBack }: { instance: Instance; onBa
         </div>
       </div>
       <div className={cx(!contentDetailOpen && s.instanceBody)}>
-        {error && !contentDetailOpen && <Banner message={error.message} onRetry={() => launch(i.id, error.world)} onDismiss={clearError} />}
+        {error && !contentDetailOpen && <Banner message={`${i.name} · ${error.message}`} onLogs={() => openInstanceTab(i.id, "logs")} onRetry={() => launch(i.id, error.world)} onDismiss={clearError} />}
         <InstanceContent key={i.id} instance={i} />
       </div>
     </div>

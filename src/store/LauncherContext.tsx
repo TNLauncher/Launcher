@@ -224,7 +224,7 @@ export function useLauncherInit() {
         if (useLauncher.getState().quitId === id) useLauncher.setState({ quitId: null });
         broadcast("game-exited", { instanceId: id, code });
         if (!gameLogs.exited(id) && code) {
-          useLauncher.setState({ error: { id, message: `Game crashed with exit code ${code}. Its log is in Console.` } });
+          useLauncher.setState({ error: { id, message: `Game crashed with exit code ${code}.` } });
         }
         void refresh();
       }),
