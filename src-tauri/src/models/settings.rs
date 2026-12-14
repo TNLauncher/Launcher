@@ -21,6 +21,7 @@ pub struct Settings {
     pub height: u32,
     pub fullscreen: bool,
     pub after_launch: AfterLaunch,
+    pub hide_other_accessories: bool,
     /// Home widgets and sidebar order, owned by the frontend; null = the default layout.
     pub layout: serde_json::Value,
 }
@@ -38,6 +39,7 @@ impl Default for Settings {
             height: 720,
             fullscreen: false,
             after_launch: AfterLaunch::Hide,
+            hide_other_accessories: false,
             layout: serde_json::Value::Null,
         }
     }

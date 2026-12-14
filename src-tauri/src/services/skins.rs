@@ -3,7 +3,7 @@
 use super::account::{self, Account, MICROSOFT};
 use crate::error::{AppError, Result};
 use crate::minecraft::http;
-use crate::plugins::{self, host::host_allowed, api::Skin};
+use crate::plugins::{self, host::host_allowed, api::{Outfit, Skin, WardrobeSlot}};
 use crate::state::AppState;
 use crate::storage;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -22,8 +22,8 @@ pub struct SkinUpload {
     slim: bool,
 }
 
-fn validate_upload(png: &str) -> Result<()> {
-    let invalid = || AppError::Invalid("Choose a 64×64 PNG up to 128 KiB".into());
+fn validate_upload(png: &str, height: u32) -> Result<()> {
+    let invalid = || AppError::Invalid(format!("Choose a 64×{height} PNG up to 128 KiB"));
     if png.len() > MAX_UPLOAD.div_ceil(3) * 4 {
         return Err(invalid());
     }
@@ -31,16 +31,21 @@ fn validate_upload(png: &str) -> Result<()> {
     if bytes.len() > MAX_UPLOAD || !bytes.starts_with(PNG) {
         return Err(invalid());
     }
-    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(64);
-    limits.max_image_height = Some(64);
-    reader.limits(limits);
-    let image = reader.decode().map_err(|_| invalid())?;
-    if image.width() != 64 || image.height() != 64 {
+    let image = decode_png(bytes, 64).ok_or_else(invalid)?;
+    if image.width() != 64 || image.height() != height {
         return Err(invalid());
     }
     Ok(())
+}
+
+pub(super) fn decode_png(bytes: Vec<u8>, size: u32) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(size);
+    limits.max_image_height = Some(size);
+    limits.max_alloc = Some(4 << 20);
+    reader.limits(limits);
+    reader.decode().ok()
 }
 
 pub async fn set_skin(state: &AppState, id: &str, skin: Option<SkinUpload>) -> Result<()> {
@@ -53,10 +58,101 @@ pub async fn set_skin(state: &AppState, id: &str, skin: Option<SkinUpload>) -> R
         return Err(AppError::Invalid("This provider does not support skin uploads".into()));
     }
     if let Some(upload) = &skin {
-        validate_upload(&upload.png)?;
+        validate_upload(&upload.png, 64)?;
     }
     plugin.account()?.set_skin(json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data }), json!(skin)).await?;
     let _ = std::fs::remove_file(state.paths.skins_dir().join(format!("{}.json", hash(id))));
+    Ok(())
+}
+
+pub(super) fn wardrobe_provider(state: &AppState, id: &str) -> Result<(std::sync::Arc<plugins::Plugin>, Value)> {
+    let acc = account::find(state, id)?;
+    let plugin = plugins::enabled(state, &acc.provider)?;
+    if !plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.wardrobe) {
+        return Err(AppError::Invalid("This provider does not support a wardrobe".into()));
+    }
+    Ok((plugin, json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data })))
+}
+
+pub async fn wardrobe(state: &AppState, id: &str) -> Result<Vec<WardrobeSlot>> {
+    use futures_util::{stream, StreamExt};
+    let (plugin, player) = wardrobe_provider(state, id)?;
+    let uuid = player["uuid"].clone();
+    let mut rows = plugin.account()?.wardrobe(player).await?;
+    let mut seen = [false; 11];
+    let mut urls = std::collections::HashSet::new();
+    let supported = plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.accessories);
+    for row in &mut rows {
+        let o = &mut row.outfit;
+        if !supported {
+            o.accessories = None;
+        }
+        if let Some(items) = &o.accessories {
+            super::accessories::validate(items)?;
+        }
+        if row.slot > 10 || std::mem::replace(&mut seen[row.slot as usize], true) || o.name.encode_utf16().count() > 32 {
+            return Err(AppError::Invalid("Invalid wardrobe slot".into()));
+        }
+        for url in [&o.skin, &o.cape, &o.elytra].into_iter().flatten() {
+            if !host_allowed(&plugin.manifest.permissions.hosts, url) {
+                return Err(AppError::Invalid("Invalid wardrobe texture host".into()));
+            }
+            urls.insert(url.clone());
+        }
+    }
+    let mut downloads = stream::iter(urls).map(|url| async move {
+        let png = texture(state, &url).await?;
+        Ok::<_, AppError>((url, STANDARD.encode(png)))
+    }).buffer_unordered(4);
+    let mut images = std::collections::HashMap::new();
+    while let Some(file) = downloads.next().await {
+        let (url, png) = file?;
+        images.insert(url, png);
+    }
+    for row in &mut rows {
+        let o = &mut row.outfit;
+        for (field, height) in [(&mut o.skin, 64), (&mut o.cape, 32), (&mut o.elytra, 32)] {
+            if let Some(url) = field {
+                let png = &images[url];
+                validate_upload(png, height)?;
+                url.clone_from(png);
+            }
+        }
+    }
+    if account::find(state, id)?.uuid != uuid {
+        return Err(AppError::Conflict("Account changed while loading wardrobe".into()));
+    }
+    Ok(rows)
+}
+
+pub async fn set_outfit(state: &AppState, id: &str, slot: u8, outfit: Option<Outfit>) -> Result<()> {
+    let (plugin, player) = wardrobe_provider(state, id)?;
+    if slot > 10 || (slot == 0 && outfit.is_none()) {
+        return Err(AppError::Invalid("Invalid wardrobe slot".into()));
+    }
+    if let Some(o) = &outfit {
+        if o.name.encode_utf16().count() > 32 || (slot != 0 && o.name.trim().is_empty()) || (o.slim && o.skin.is_none()) {
+            return Err(AppError::Invalid("Invalid outfit".into()));
+        }
+        for (field, height) in [(&o.skin, 64), (&o.cape, 32), (&o.elytra, 32)] {
+            if let Some(png) = field {
+                validate_upload(png, height)?;
+            }
+        }
+        if let Some(items) = &o.accessories {
+            super::accessories::validate(items)?;
+            let catalog = super::accessories::catalog(state, id).await?;
+            catalog.check_outfit(items)?;
+            let (current, owner) = wardrobe_provider(state, id)?;
+            if !std::sync::Arc::ptr_eq(&current, &plugin) || owner != player {
+                return Err(AppError::Conflict("Account changed while saving".into()));
+            }
+        }
+    }
+    plugin.account()?.set_outfit(player, slot, outfit).await?;
+    if slot == 0 {
+        let _ = std::fs::remove_file(state.paths.skins_dir().join(format!("{}.json", hash(id))));
+    }
     Ok(())
 }
 
@@ -143,17 +239,19 @@ mod tests {
 
     #[test]
     fn only_accepts_complete_standard_skins() {
-        let png = |width| {
+        let png = |width, height| {
             let mut out = std::io::Cursor::new(Vec::new());
-            image::RgbImage::new(width, 64).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            image::RgbImage::new(width, height).write_to(&mut out, image::ImageFormat::Png).unwrap();
             STANDARD.encode(out.into_inner())
         };
-        assert!(validate_upload(&png(64)).is_ok());
-        assert!(validate_upload(&png(63)).is_err());
-        assert!(validate_upload(&png(128)).is_err());
-        assert!(validate_upload(&STANDARD.encode(PNG)).is_err());
-        assert!(validate_upload(&"A".repeat(MAX_UPLOAD * 2)).is_err());
-        assert!(validate_upload("!").is_err());
+        assert!(validate_upload(&png(64, 64), 64).is_ok());
+        assert!(validate_upload(&png(64, 32), 32).is_ok());
+        assert!(validate_upload(&png(64, 64), 32).is_err());
+        assert!(validate_upload(&png(63, 64), 64).is_err());
+        assert!(validate_upload(&png(128, 64), 64).is_err());
+        assert!(validate_upload(&STANDARD.encode(PNG), 64).is_err());
+        assert!(validate_upload(&"A".repeat(MAX_UPLOAD * 2), 64).is_err());
+        assert!(validate_upload("!", 64).is_err());
     }
 
     fn profile(textures: &str) -> Value {

@@ -85,6 +85,10 @@ pub struct AccountSpec {
     pub registration: bool,
     #[serde(default)]
     pub skin_upload: bool,
+    #[serde(default)]
+    pub wardrobe: bool,
+    #[serde(default)]
+    pub accessories: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -197,10 +197,14 @@ pub(crate) mod tests {
     use std::io::{BufRead, BufReader, Write};
 
     pub(crate) fn serve_downloads(bodies: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) {
+        serve_responses(bodies.into_iter().map(|b| (200, b.to_owned())).collect())
+    }
+
+    pub(crate) fn serve_responses(responses: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<()>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/file", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            for body in bodies {
+            for (status, body) in responses {
                 let (mut client, _) = listener.accept().unwrap();
                 client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut reader = BufReader::new(&client);
@@ -208,7 +212,7 @@ pub(crate) mod tests {
                 while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
                     line.clear();
                 }
-                write!(client, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                write!(client, "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             }
         });
         (url, server)

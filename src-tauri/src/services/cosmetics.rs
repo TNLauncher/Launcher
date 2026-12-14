@@ -15,7 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 
 const RELEASES: &str = "https://github.com/TNLauncher/Cosmetics/releases";
-const PUBLIC_KEY: &str = "2rrlK5sl/NESGbBKqarA+J/QGITkELQ/UqvT4xKVQmQ=";
+pub(super) const PUBLIC_KEY: &str = "2rrlK5sl/NESGbBKqarA+J/QGITkELQ/UqvT4xKVQmQ=";
 // Keep the managed filename and cache across upgrades from TNLauncher 1.1.0.
 const FILE: &str = "tnlauncher-skins.jar";
 // Launcher 1.1.0 could install the 26.4 fallback without caching its catalog.
@@ -23,13 +23,15 @@ const SKINS_120_SHA256: &str = "0ac6c7e044a411f9d844afe2550d6842c471e737211dbea2
 const DEFAULT: &[u8] = include_bytes!("cosmetics-default.json");
 
 #[derive(Deserialize, Serialize)]
-struct SignedCatalog {
+pub(super) struct SignedCatalog {
     data: String,
     signature: String,
 }
 
 #[derive(Deserialize)]
 struct Catalog {
+    // The same key signs the separately versioned accessory index.
+    format: Option<String>,
     version: String,
     variants: Vec<Variant>,
     legacy: Option<LegacyAgent>,
@@ -52,14 +54,19 @@ struct Variant {
 }
 
 impl SignedCatalog {
-    fn verify(&self) -> Option<Catalog> {
+    pub(super) fn verified_data(&self, key: &str) -> Option<Vec<u8>> {
         let data = STANDARD.decode(&self.data).ok()?;
         let sig = STANDARD.decode(&self.signature).ok()?;
-        UnparsedPublicKey::new(&ED25519, STANDARD.decode(PUBLIC_KEY).ok()?).verify(&data, &sig).ok()?;
-        let c: Catalog = serde_json::from_slice(&data).ok()?;
+        UnparsedPublicKey::new(&ED25519, STANDARD.decode(key).ok()?).verify(&data, &sig).ok()?;
+        Some(data)
+    }
+
+    fn verify(&self) -> Option<Catalog> {
+        let c: Catalog = serde_json::from_slice(&self.verified_data(PUBLIC_KEY)?).ok()?;
         let numeric = |s: &str| s.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
         let hash = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
-        (numeric(&c.version)
+        (c.format.is_none()
+            && numeric(&c.version)
             && c.legacy
                 .as_ref()
                 .is_none_or(|a| hash(&a.sha256) && a.games.iter().all(|v| numeric(v) && v.starts_with("1.")))

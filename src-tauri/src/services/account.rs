@@ -341,6 +341,14 @@ mod tests {
                         assert_eq!(c.args, vec![json!({"username":"Alex"}), json!(true)]);
                         player
                     }
+                    "wardrobe" => {
+                        assert_eq!(c.args, vec![player]);
+                        json!([{"slot":10,"name":"Default","slim":false,"skin":null,"cape":null,"elytra":null}])
+                    }
+                    "setOutfit" => {
+                        assert_eq!(c.args, vec![player, json!(10), Value::Null]);
+                        Value::Null
+                    }
                     "setSkin" => {
                         assert_eq!(c.args, vec![player, Value::Null]);
                         Value::Null
@@ -363,7 +371,7 @@ mod tests {
             std::fs::write(dir.join("manifest.json"), m.to_string()).unwrap();
             *state.plugins.write().unwrap() = Registry::load(&[(state.paths.plugins_dir(), false)], vec![], bridge.clone());
         };
-        load(json!({"fields":[],"registration":true,"skinUpload":true}));
+        load(json!({"fields":[],"registration":true,"skinUpload":true,"wardrobe":true}));
         login_plugin(&state, "test", json!({"username":"Alex"}), None, true).await.unwrap();
         let id = selected(&state).unwrap().id;
         assert!(login_plugin(&state, "test", json!({}), Some(id.clone()), true).await.is_err());
@@ -371,9 +379,15 @@ mod tests {
         assert_eq!(session.token, "game");
         assert_eq!(provider, "test");
         skins::set_skin(&state, &id, None).await.unwrap();
+        let rows = skins::wardrobe(&state, &id).await.unwrap();
+        assert_eq!(rows[0].slot, 10);
+        assert!(skins::set_outfit(&state, &id, 0, None).await.is_err());
+        assert!(skins::set_outfit(&state, &id, 11, None).await.is_err());
+        skins::set_outfit(&state, &id, 10, None).await.unwrap();
         load(json!({"fields":[]}));
         assert!(login_plugin(&state, "test", json!({}), None, true).await.is_err());
         assert!(skins::set_skin(&state, &id, None).await.is_err());
+        assert!(skins::wardrobe(&state, &id).await.is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -1,5 +1,6 @@
 //! Use cases. Commands call these; these call `minecraft` and `storage`.
 
+pub mod accessories;
 pub mod account;
 pub mod content;
 pub mod discord;

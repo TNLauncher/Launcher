@@ -88,6 +88,12 @@ impl Account {
     pub async fn skin(&self, account: Value) -> Result<Option<Skin>> {
         self.0.call("skin", vec![account]).await
     }
+    pub async fn wardrobe(&self, account: Value) -> Result<Vec<WardrobeSlot>> {
+        self.0.call("wardrobe", vec![account]).await
+    }
+    pub async fn set_outfit(&self, account: Value, slot: u8, outfit: Option<Outfit>) -> Result<()> {
+        self.0.call("setOutfit", vec![account, arg(slot), arg(outfit)]).await
+    }
     pub async fn set_skin(&self, account: Value, skin: Value) -> Result<()> {
         self.0.call("setSkin", vec![account, skin]).await
     }

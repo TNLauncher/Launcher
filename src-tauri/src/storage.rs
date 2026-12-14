@@ -11,8 +11,12 @@ pub(crate) fn read<T: DeserializeOwned + Default>(path: &Path) -> T {
 }
 
 pub(crate) fn write<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    write_bytes(path, &serde_json::to_vec_pretty(value)?)
+}
+
+pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, path)?;
     Ok(())
 }

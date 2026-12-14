@@ -51,6 +51,10 @@ export interface Manifest {
       registration?: boolean;
       /** Show the PNG editor and reset action in Profiles. Requires setSkin. */
       skinUpload?: boolean;
+      /** Enables the ten-slot customization editor. Requires wardrobe and setOutfit. */
+      wardrobe?: boolean;
+      /** Supports 3D items in wardrobe outfits. */
+      accessories?: boolean;
     };
     /** Reads modpack archives of some format, which the user imports from a file. `activate` must call `tn.importers.register`. */
     importer?: boolean;
@@ -377,6 +381,19 @@ export interface AccountSession {
   javaAgent?: { url: string; filename: string; options?: string; sha256?: string };
 }
 
+export type AccessorySlot = "head" | "face" | "neck" | "chest" | "back" | "wings" | "hands" | "waist" | "legs" | "feet" | "tail" | "shoulders";
+export type Accessories = Partial<Record<AccessorySlot, { id: string; color?: string }>>;
+
+export interface Outfit {
+  name: string;
+  slim: boolean;
+  skin: string | null;
+  cape: string | null;
+  elytra: string | null;
+  /** Omit to keep the target slot’s items, send {} to remove all. */
+  accessories?: Accessories;
+}
+
 /** What `tn.accounts.register` takes. Throw to report an error (shown at sign-in or launch). */
 export interface AccountProvider {
   /** Sign-in form values. Only explicit registration sends create = true. */
@@ -387,6 +404,10 @@ export interface AccountProvider {
   skin?(account: StoredAccount): Promise<{ url: string; slim?: boolean } | null>;
   /** A 64×64 PNG encoded as base64 without a data URL prefix, or null to reset. */
   setSkin?(account: StoredAccount, skin: { png: string; slim: boolean } | null): Promise<void>;
+  /** Worn outfit (0) and saved outfits (1–10), with texture URLs on declared hosts. */
+  wardrobe?(account: StoredAccount): Promise<(Outfit & { slot: number })[]>;
+  /** Base64 PNG files, 64×64 for skin and 64×32 for cape and elytra. Null deletes a saved slot. */
+  setOutfit?(account: StoredAccount, slot: number, outfit: Outfit | null): Promise<void>;
 }
 
 /** A build a game runtime offers. */

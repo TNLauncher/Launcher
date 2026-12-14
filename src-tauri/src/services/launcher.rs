@@ -119,6 +119,12 @@ pub fn cancel(state: &AppState, id: &str) {
     state.launches.cancel(id);
 }
 
+fn apply_accessory_settings(args: &mut Vec<String>, settings: &Settings, inst: &Instance, provider: &str) {
+    if settings.hide_other_accessories && provider == "tnaccount" && inst.version == "26.4" && inst.loader == Loader::Fabric {
+        args.push("-Dtncosmetics.hideOtherAccessories=true".into());
+    }
+}
+
 async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<LaunchEvent>, guard: RunningGuard) -> Result<()> {
     let state = app.state::<AppState>();
     let root = &state.paths.root;
@@ -148,6 +154,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
                 return Err(AppError::Unsupported("Opening a world from the launcher needs Minecraft 1.20 or newer".into()));
             }
             cosmetics_status = Some(super::cosmetics::prepare(&state, &inst, &provider, &mut session.jvm_args).await?);
+            apply_accessory_settings(&mut session.jvm_args, &settings, &inst, &provider);
             let cmd = command::build(
                 &v,
                 &command::LaunchOptions {
@@ -271,6 +278,22 @@ fn apply_after_launch(app: &AppHandle, action: AfterLaunch) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hide_others_only_applies_to_supported_tnaccount_launches() {
+        let inst = Instance { version: "26.4".into(), loader: Loader::Fabric, ..Default::default() };
+        let mut args = vec![];
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        apply_accessory_settings(&mut args, &old, &inst, "tnaccount");
+        let settings: Settings = serde_json::from_str(r#"{"hideOtherAccessories":true}"#).unwrap();
+        let settings = settings.for_instance(&inst.settings);
+        apply_accessory_settings(&mut args, &settings, &inst, "offline");
+        apply_accessory_settings(&mut args, &settings, &Instance { loader: Loader::Forge, ..inst.clone() }, "tnaccount");
+        apply_accessory_settings(&mut args, &settings, &Instance { version: "26.3".into(), ..inst.clone() }, "tnaccount");
+        assert!(args.is_empty());
+        apply_accessory_settings(&mut args, &settings, &inst, "tnaccount");
+        assert_eq!(args, ["-Dtncosmetics.hideOtherAccessories=true"]);
+    }
 
     #[test]
     fn a_started_game_can_still_be_stopped_if_session_metadata_cannot_be_saved() {

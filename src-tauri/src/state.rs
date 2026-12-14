@@ -13,6 +13,7 @@ use std::time::{Instant, SystemTime};
 pub struct AppState {
     pub paths: Paths,
     pub http: reqwest::Client,
+    pub(crate) accessories: crate::services::accessories::Source,
     /// Serializes read-modify-write cycles on the JSON store.
     pub store_lock: Mutex<()>,
     /// Instance ids that are currently installing or running.
@@ -36,6 +37,7 @@ impl AppState {
             // Replaced in setup, where plugin folders and the window are known.
             plugins: RwLock::new(Registry::empty(std::sync::Arc::new(crate::plugins::bridge::Bridge::new(|_| {})))),
             http,
+            accessories: crate::services::accessories::Source::new()?,
             store_lock: Mutex::new(()),
             running: Mutex::new(HashSet::new()),
             mod_counts: Mutex::new(HashMap::new()),

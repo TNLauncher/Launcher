@@ -388,3 +388,29 @@ pub struct RuntimeProgram {
 pub enum SessionPass {
     Stdin,
 }
+
+pub type Accessories = std::collections::BTreeMap<String, serde_json::Map<String, Value>>;
+
+fn accessories<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Accessories>, D::Error> {
+    // Missing preserves a slot and {} clears it. Reject null and arrays at both IPC boundaries.
+    Accessories::deserialize(d).map(Some)
+}
+
+/// Provider returns texture URLs. The UI exchanges only base64 PNGs.
+#[derive(Serialize, Deserialize)]
+pub struct Outfit {
+    pub name: String,
+    pub slim: bool,
+    pub skin: Option<String>,
+    pub cape: Option<String>,
+    pub elytra: Option<String>,
+    #[serde(default, deserialize_with = "accessories", skip_serializing_if = "Option::is_none")]
+    pub accessories: Option<Accessories>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct WardrobeSlot {
+    pub slot: u8,
+    #[serde(flatten)]
+    pub outfit: Outfit,
+}
