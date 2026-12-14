@@ -8,7 +8,7 @@ use tauri::Manager;
 /// The runtime every frame gets: `window.tn`.
 const SDK: &str = include_str!("../sdk.js");
 /// The launcher's look, so plugin pages can match it with plain HTML.
-const THEME: [&str; 2] = [include_str!("../../../../src/styles/tokens.css"), include_str!("../../../../src/styles/base.css")];
+const THEME: [&str; 2] = [include_str!("../../../../src/app/styles/tokens.css"), include_str!("../../../../src/app/styles/base.css")];
 /// As in index.html: text swaps in its font, icons stay hidden until theirs arrives (no ligature words).
 const FONTS: [&str; 2] = [
     "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap",
