@@ -73,8 +73,12 @@ pub struct Account(pub Remote);
 
 impl Account {
     /// `fields` are the sign-in form's values by key.
-    pub async fn login(&self, fields: Value) -> Result<Login> {
-        self.0.call("login", vec![fields]).await
+    pub async fn login(&self, fields: Value, create: bool) -> Result<Login> {
+        let mut args = vec![fields];
+        if create {
+            args.push(Value::Bool(true));
+        }
+        self.0.call("login", args).await
     }
     /// `account` is `{ name, uuid, data }` as stored.
     pub async fn session(&self, account: Value) -> Result<PluginSession> {
@@ -83,6 +87,9 @@ impl Account {
     /// Optional: the account's skin, or null.
     pub async fn skin(&self, account: Value) -> Result<Option<Skin>> {
         self.0.call("skin", vec![account]).await
+    }
+    pub async fn set_skin(&self, account: Value, skin: Value) -> Result<()> {
+        self.0.call("setSkin", vec![account, skin]).await
     }
 }
 

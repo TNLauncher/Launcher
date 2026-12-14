@@ -35,12 +35,17 @@ pub async fn microsoft_login(app: AppHandle, state: State<'_, AppState>, on_code
 /// Signs in through an account provider plugin; `fields` are its form's values. With `account`, that account is
 /// signed in again in place. Resolves with the player name.
 #[tauri::command]
-pub async fn plugin_login(state: State<'_, AppState>, plugin: String, fields: Value, account: Option<String>) -> Result<String> {
-    account::login_plugin(&state, &plugin, fields, account).await
+pub async fn plugin_login(state: State<'_, AppState>, plugin: String, fields: Value, account: Option<String>, create: Option<bool>) -> Result<String> {
+    account::login_plugin(&state, &plugin, fields, account, create.unwrap_or(false)).await
 }
 
 /// The account's skin as a data URL; None when it has none.
 #[tauri::command]
 pub async fn account_skin(state: State<'_, AppState>, id: String) -> Result<Option<SkinView>> {
     skins::skin(&state, &id).await
+}
+
+#[tauri::command]
+pub async fn set_account_skin(state: State<'_, AppState>, id: String, skin: Option<skins::SkinUpload>) -> Result<()> {
+    skins::set_skin(&state, &id, skin).await
 }

@@ -264,6 +264,7 @@ pub struct PluginSession {
 pub struct JavaAgent {
     pub url: String,
     pub filename: String,
+    pub sha256: Option<String>,
     #[serde(default)]
     pub options: String,
 }

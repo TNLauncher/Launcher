@@ -81,6 +81,10 @@ fn default_runtime_icon() -> String {
 pub struct AccountSpec {
     /// Text or secret fields; toggles are not offered here.
     pub fields: Vec<SettingSpec>,
+    #[serde(default)]
+    pub registration: bool,
+    #[serde(default)]
+    pub skin_upload: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

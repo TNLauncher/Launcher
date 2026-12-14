@@ -163,12 +163,15 @@ fn replace(state: &AppState, acc: Account) -> Result<String> {
 
 /// Signs in through an account provider plugin with its form's values; with `account`, that account of the plugin is
 /// signed in again in place (an offline profile renamed, a password changed).
-pub async fn login_plugin(state: &AppState, plugin: &str, fields: Value, account: Option<String>) -> Result<String> {
+pub async fn login_plugin(state: &AppState, plugin: &str, fields: Value, account: Option<String>, create: bool) -> Result<String> {
     let p = plugins::enabled(state, plugin)?;
     if let Some(id) = &account {
         find(state, id).ok().filter(|a| a.provider == plugin).ok_or_else(|| AppError::NotFound("Account not found".into()))?;
     }
-    let login = p.account()?.login(fields).await?;
+    if create && (account.is_some() || !p.manifest.contributes.account.as_ref().is_some_and(|s| s.registration)) {
+        return Err(AppError::Invalid("Registration is unavailable".into()));
+    }
+    let login = p.account()?.login(fields, create).await?;
     let (name, uuid) = (check_name(&login.name)?, check_uuid(&login.uuid)?);
     let acc = Account { id: account.clone().unwrap_or_else(new_id), provider: plugin.into(), name, uuid, microsoft: None, data: login.data };
     if account.is_some() { replace(state, acc) } else { add(state, acc) }
@@ -238,7 +241,11 @@ async fn plugin_session(state: &AppState, plugin: &plugins::Plugin, s: PluginSes
             return Err(AppError::Invalid(format!("{} is not an allowed download", agent.url)));
         }
         let jar = state.paths.plugin_data_dir(&plugin.manifest.id).join("files").join(crate::paths::safe_file(&agent.filename)?);
-        http::download(&state.http, &agent.url, &jar, None).await?;
+        if let Some(expected) = &agent.sha256 {
+            http::download_verified(&state.http, &agent.url, &jar, expected).await?;
+        } else {
+            http::download(&state.http, &agent.url, &jar, None).await?;
+        }
         let options = if agent.options.is_empty() { String::new() } else { format!("={}", agent.options) };
         jvm_args.push(format!("-javaagent:{}{options}", jar.display()));
     }
@@ -255,6 +262,60 @@ async fn plugin_session(state: &AppState, plugin: &plugins::Plugin, s: PluginSes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn account_actions_require_provider_support_and_preserve_the_session() {
+        use crate::plugins::{bridge::Bridge, Registry};
+        use crate::services::skins;
+        use std::sync::{Arc, Weak};
+
+        let root = std::env::temp_dir().join(format!("tn-provider-{}", new_id()));
+        let state = AppState::new(root.clone()).unwrap();
+        let dir = state.paths.plugins_dir().join("test");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.js"), "").unwrap();
+        let bridge = Arc::new_cyclic(|weak: &Weak<Bridge>| {
+            let weak = weak.clone();
+            Bridge::new(move |c| {
+                let player = json!({"name":"Alex","uuid":"a".repeat(32),"data":{"sessionToken":"saved"}});
+                let result = match c.method {
+                    "login" => {
+                        assert_eq!(c.args, vec![json!({"username":"Alex"}), json!(true)]);
+                        player
+                    }
+                    "setSkin" => {
+                        assert_eq!(c.args, vec![player, Value::Null]);
+                        Value::Null
+                    }
+                    "session" => {
+                        assert_eq!(c.args, vec![player.clone()]);
+                        let mut game = player;
+                        game["token"] = json!("game");
+                        game["userType"] = json!("mojang");
+                        game
+                    }
+                    _ => panic!("Unexpected account call"),
+                };
+                weak.upgrade().unwrap().reply(c.id, Ok(result));
+            })
+        });
+        bridge.listening();
+        let load = |spec: Value| {
+            let m = json!({"api":1,"id":"test","name":"Test","version":"1","contributes":{"account":spec}});
+            std::fs::write(dir.join("manifest.json"), m.to_string()).unwrap();
+            *state.plugins.write().unwrap() = Registry::load(&[(state.paths.plugins_dir(), false)], vec![], bridge.clone());
+        };
+        load(json!({"fields":[],"registration":true,"skinUpload":true}));
+        login_plugin(&state, "test", json!({"username":"Alex"}), None, true).await.unwrap();
+        let id = selected(&state).unwrap().id;
+        assert!(login_plugin(&state, "test", json!({}), Some(id.clone()), true).await.is_err());
+        assert_eq!(session(&state).await.unwrap().token, "game");
+        skins::set_skin(&state, &id, None).await.unwrap();
+        load(json!({"fields":[]}));
+        assert!(login_plugin(&state, "test", json!({}), None, true).await.is_err());
+        assert!(skins::set_skin(&state, &id, None).await.is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn migrates_and_selects() {

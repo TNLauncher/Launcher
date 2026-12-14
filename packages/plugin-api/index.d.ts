@@ -45,7 +45,13 @@ export interface Manifest {
       crash?: boolean;
     })[];
     /** Makes the plugin an account provider: these fields make up its sign-in form. `activate` must call `tn.accounts.register`. */
-    account?: { fields: { key: string; label: string; hint?: string; type: "text" | "secret" }[] };
+    account?: {
+      fields: { key: string; label: string; hint?: string; type: "text" | "secret" }[];
+      /** Show Create account with the same fields as sign-in. */
+      registration?: boolean;
+      /** Show the PNG editor and reset action in Profiles. Requires setSkin. */
+      skinUpload?: boolean;
+    };
     /** Reads modpack archives of some format, which the user imports from a file. `activate` must call `tn.importers.register`. */
     importer?: boolean;
     /** Makes the plugin a game runtime: a game that runs instead of Java Minecraft. Needs `permissions.programs`; `activate` must call `tn.runtimes.register`. */
@@ -368,17 +374,19 @@ export interface AccountSession {
   /** Replaces the stored data, e.g. after a refresh. */
   data?: unknown;
   /** A jar from `permissions.downloads`, loaded as `-javaagent:<jar>=<options>`; needs `permissions.jvm`. */
-  javaAgent?: { url: string; filename: string; options?: string };
+  javaAgent?: { url: string; filename: string; options?: string; sha256?: string };
 }
 
 /** What `tn.accounts.register` takes. Throw to report an error (shown at sign-in or launch). */
 export interface AccountProvider {
-  /** `fields`: the sign-in form's values by key. */
-  login(fields: Record<string, string>): Promise<{ name: string; uuid: string; data?: unknown }>;
+  /** Sign-in form values. Only explicit registration sends create = true. */
+  login(fields: Record<string, string>, create?: boolean): Promise<{ name: string; uuid: string; data?: unknown }>;
   /** Before each launch: validate or refresh, then say how to start the game. */
   session(account: StoredAccount): Promise<AccountSession>;
   /** Optional: the skin shown in Profiles; `slim` = Alex model. The launcher fetches `url` itself, so its host must be in `permissions.hosts`. */
   skin?(account: StoredAccount): Promise<{ url: string; slim?: boolean } | null>;
+  /** A 64×64 PNG encoded as base64 without a data URL prefix, or null to reset. */
+  setSkin?(account: StoredAccount, skin: { png: string; slim: boolean } | null): Promise<void>;
 }
 
 /** A build a game runtime offers. */

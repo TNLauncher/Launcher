@@ -2,6 +2,7 @@ use crate::error::{AppError, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use std::path::{Path, PathBuf};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -84,10 +85,19 @@ pub async fn download(c: &reqwest::Client, url: &str, path: &Path, size: Option<
     fetch(c, &Job { url: url.into(), path: path.into(), size, sha1: None }, Check::Size).await.map(drop)
 }
 
+/// Verify cached agents too. Never replace a file with unverified bytes.
+pub async fn download_verified(c: &reqwest::Client, url: &str, path: &Path, sha256: &str) -> Result<()> {
+    if tokio::fs::read(path).await.is_ok_and(|bytes| hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(sha256)) {
+        return Ok(());
+    }
+    let job = Job { url: url.into(), path: path.into(), size: None, sha1: None };
+    fetch_to_path(c, &job, None, Some(sha256)).await
+}
+
 /// Fetch an explicitly selected version even if another version has the same file name.
 pub(crate) async fn download_replacing(c: &reqwest::Client, url: &str, path: &Path, size: Option<u64>) -> Result<()> {
     let job = Job { url: url.into(), path: path.into(), size, sha1: None };
-    fetch_to_path(c, &job, None).await
+    fetch_to_path(c, &job, None, None).await
 }
 
 /// Downloads the job unless the file on disk passes `check`. Returns whether it was downloaded.
@@ -95,11 +105,11 @@ pub async fn fetch(c: &reqwest::Client, job: &Job, check: Check) -> Result<bool>
     if intact(job, check).await {
         return Ok(false);
     }
-    fetch_to_path(c, job, Some(check)).await?;
+    fetch_to_path(c, job, Some(check), None).await?;
     Ok(true)
 }
 
-async fn fetch_to_path(c: &reqwest::Client, job: &Job, accept_existing: Option<Check>) -> Result<()> {
+async fn fetch_to_path(c: &reqwest::Client, job: &Job, accept_existing: Option<Check>, sha256: Option<&str>) -> Result<()> {
     let mut attempt = 0;
     let bytes = loop {
         attempt += 1;
@@ -115,6 +125,9 @@ async fn fetch_to_path(c: &reqwest::Client, job: &Job, accept_existing: Option<C
             Err(_) => tokio::time::sleep(Duration::from_millis(500 * attempt)).await,
         }
     };
+    if sha256.is_some_and(|want| !hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(want)) {
+        return Err(AppError::Invalid(format!("{} does not match its checksum", job.url)));
+    }
     if let Some(dir) = job.path.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }
@@ -199,6 +212,22 @@ pub(crate) mod tests {
             }
         });
         (url, server)
+    }
+
+    #[tokio::test]
+    async fn verifies_cached_and_downloaded_agents() {
+        let path = std::env::temp_dir().join(format!("tn-agent-{}.jar", std::process::id()));
+        std::fs::write(&path, "old").unwrap();
+        let c = reqwest::Client::new();
+        let sha = hex(&Sha256::digest(b"agent"));
+        let (url, server) = serve_downloads(vec!["wrong", "agent"]);
+        assert!(download_verified(&c, &url, &path, &sha).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        download_verified(&c, &url, &path, &sha).await.unwrap();
+        server.join().unwrap();
+        download_verified(&c, &url, &path, &sha).await.unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"agent");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

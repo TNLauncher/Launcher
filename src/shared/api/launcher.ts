@@ -21,8 +21,9 @@ export const launcher = {
   accountSkin: (id: string) => call<Skin | null>("account_skin", { id }),
   /** Signs in through an account provider plugin; `fields` are its form's values. With `account`, that account is
    *  signed in again in place (e.g. an offline profile renamed). Resolves with the player name. */
-  pluginLogin: (plugin: string, fields: Record<string, string>, account?: string) =>
-    call<string>("plugin_login", { plugin, fields, account: account ?? null }),
+  setAccountSkin: (id: string, skin: { png: string; slim: boolean } | null) => call<void>("set_account_skin", { id, skin }),
+  pluginLogin: (plugin: string, fields: Record<string, string>, account?: string, create = false) =>
+    call<string>("plugin_login", { plugin, fields, account: account ?? null, create }),
 
   /** `loaderVersion: null` = the loader's newest stable build. */
   createInstance: (name: string, version: string, loader: Loader, loaderVersion: string | null) =>

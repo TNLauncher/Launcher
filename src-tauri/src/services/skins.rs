@@ -7,13 +7,58 @@ use crate::plugins::{self, host::host_allowed, api::Skin};
 use crate::state::AppState;
 use crate::storage;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
 /// HD skins (up to 1024×1024) stay far below this.
 const MAX_BYTES: usize = 2 << 20;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const MAX_UPLOAD: usize = 128 * 1024;
+
+#[derive(Deserialize, Serialize)]
+pub struct SkinUpload {
+    png: String,
+    slim: bool,
+}
+
+fn validate_upload(png: &str) -> Result<()> {
+    let invalid = || AppError::Invalid("Choose a 64×64 PNG up to 128 KiB".into());
+    if png.len() > MAX_UPLOAD.div_ceil(3) * 4 {
+        return Err(invalid());
+    }
+    let bytes = STANDARD.decode(png).map_err(|_| invalid())?;
+    if bytes.len() > MAX_UPLOAD || !bytes.starts_with(PNG) {
+        return Err(invalid());
+    }
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(64);
+    limits.max_image_height = Some(64);
+    reader.limits(limits);
+    let image = reader.decode().map_err(|_| invalid())?;
+    if image.width() != 64 || image.height() != 64 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub async fn set_skin(state: &AppState, id: &str, skin: Option<SkinUpload>) -> Result<()> {
+    let acc = account::find(state, id)?;
+    if acc.provider == MICROSOFT {
+        return Err(AppError::Invalid("Manage this skin through Minecraft".into()));
+    }
+    let plugin = plugins::enabled(state, &acc.provider)?;
+    if !plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.skin_upload) {
+        return Err(AppError::Invalid("This provider does not support skin uploads".into()));
+    }
+    if let Some(upload) = &skin {
+        validate_upload(&upload.png)?;
+    }
+    plugin.account()?.set_skin(json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data }), json!(skin)).await?;
+    let _ = std::fs::remove_file(state.paths.skins_dir().join(format!("{}.json", hash(id))));
+    Ok(())
+}
 
 #[derive(Serialize)]
 pub struct SkinView {
@@ -95,6 +140,21 @@ fn hash(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_accepts_complete_standard_skins() {
+        let png = |width| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(width, 64).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            STANDARD.encode(out.into_inner())
+        };
+        assert!(validate_upload(&png(64)).is_ok());
+        assert!(validate_upload(&png(63)).is_err());
+        assert!(validate_upload(&png(128)).is_err());
+        assert!(validate_upload(&STANDARD.encode(PNG)).is_err());
+        assert!(validate_upload(&"A".repeat(MAX_UPLOAD * 2)).is_err());
+        assert!(validate_upload("!").is_err());
+    }
 
     fn profile(textures: &str) -> Value {
         json!({ "properties": [{ "name": "textures", "value": STANDARD.encode(textures) }] })

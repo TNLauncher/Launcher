@@ -80,6 +80,7 @@ pub fn run() {
             commands::account::microsoft_login,
             commands::account::plugin_login,
             commands::account::account_skin,
+            commands::account::set_account_skin,
             commands::instances::create_instance,
             commands::instances::create_runtime_instance,
             commands::instances::runtime_versions,
