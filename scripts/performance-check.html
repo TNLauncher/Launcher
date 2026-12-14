@@ -26,13 +26,14 @@
   const count = (command) => counts.get(command) ?? 0;
   const versionRequests = new Map();
   let cancelLaunch;
+  let account = null;
   let deferVersions = true;
   mockIPC((command, args) => {
     counts.set(command, count(command) + 1);
     switch (command) {
       case "get_state":
         if (!profileOnly && count(command) === 1) return Promise.reject({ kind: "network", message: "Initial read failed" });
-        return { settings: { ramMb: 4096, layout: null }, account: null, instances, modCounts: {}, running: [], dataDir: "/tmp" };
+        return { settings: { ramMb: 4096, layout: null }, account, instances, modCounts: {}, running: [], dataDir: "/tmp" };
       case "list_plugins": return [{
         id: source.id, name: source.name, enabled: true, source, permissions: {}, instanceTabs: [], pages: [], widgets: [],
       }];
@@ -132,6 +133,16 @@
       await wait(() => !useUi.getState().route.instance && Math.abs(scroller.scrollTop - scroll) <= 1);
       assert(filter.value === "Instance", "Back must restore the list filter from its history entry");
 
+      const { supportsWorldLaunch } = await import("/src/features/worlds/worldActions.ts");
+      for (const [version, supported] of [["1.19.4", false], ["1.20", true], ["23w13a", false], ["23w14a", true]]) {
+        assert(supportsWorldLaunch({ version }) === supported, `Unexpected quick play support for ${version}`);
+      }
+      await useLauncher.getState().launch(instances[0].id, "Test world");
+      const play = await wait(() => useUi.getState().route.play);
+      assert(!count("launch") && play.id === instances[0].id && play.world === "Test world", "Sign-in must retain the target without launching");
+      account = { id: "player", name: "Player", provider: "microsoft", providerName: "Microsoft", selected: true, uuid: "1234567890abcdef1234567890abcdef" };
+      await useLauncher.getState().refresh();
+      useUi.getState().navigate("instances");
       const first = useLauncher.getState().launch(instances[0].id);
       const second = useLauncher.getState().launch(instances[1].id);
       await wait(() => cancelLaunch);

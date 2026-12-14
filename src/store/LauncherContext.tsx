@@ -6,6 +6,7 @@ import { BackendError } from "@/api/ipc";
 import { toast } from "@/components/ui/Toast";
 import { broadcast } from "@/plugins/bridge";
 import { gameLogs } from "./gameLogs";
+import { useUi } from "./UiContext";
 import { imports, type PackHit, type PendingImport } from "./imports";
 import { sources, type Version } from "@/api/sources";
 import { advance, errorMessage, launchStages, recency, type LaunchProgress } from "@/lib/format";
@@ -117,16 +118,21 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
 
   launch: async (id: string, world?: string) => {
-    if (get().busyId !== null || get().isRunning(id)) return;
-    const { select, refresh } = get();
-    set({ error: null, busyId: id, progress: STARTING });
+    const { snapshot, busyId, isRunning, select, refresh } = get();
+    const instance = snapshot?.instances.find((i) => i.id === id);
+    if (!instance || busyId !== null || isRunning(id)) return;
     select(id);
+    if (!snapshot?.account) {
+      useUi.getState().navigate("profiles", { play: { id, world } });
+      return;
+    }
+    set({ error: null, busyId: id, progress: STARTING });
     broadcast("game-launching", { instanceId: id });
     gameLogs.reset(id);
     // Backend reports every downloaded file (thousands for assets): commit at most once per frame.
     let latest = STARTING;
     let active = true;
-    const stages = launchStages(!!get().snapshot?.instances.find((i) => i.id === id)?.runtime);
+    const stages = launchStages(!!instance.runtime);
     try {
       await launcher.launch(id, (e) => {
         if (!active || e.event !== "progress") return;

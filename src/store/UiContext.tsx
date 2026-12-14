@@ -29,6 +29,7 @@ export interface ContentTarget {
 /** A screen: a section, optionally with one of its detail pages open. */
 export interface Route {
   view: View;
+  play?: { id: string; world?: string };
   instance?: string;
   pack?: { source: string; hit: Hit };
   content?: ContentTarget;
@@ -70,6 +71,8 @@ const newEntry = (route: Route, ui: Record<string, unknown> = {}) => {
 
 const sameRoute = (a: Route, b: Route) =>
   a.view === b.view &&
+  a.play?.id === b.play?.id &&
+  a.play?.world === b.play?.world &&
   a.instance === b.instance &&
   a.pack?.source === b.pack?.source &&
   a.pack?.hit.id === b.pack?.hit.id &&

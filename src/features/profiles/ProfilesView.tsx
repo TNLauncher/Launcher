@@ -11,6 +11,7 @@ import { usePlugins } from "@/hooks/useSource";
 import { cx } from "@/lib/cx";
 import { errorMessage } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
+import { useUi } from "@/store/UiContext";
 import type { Account, DeviceCode } from "@/types";
 import { SkinHead, useSkin } from "./Skin";
 import { SkinModel } from "./SkinModel";
@@ -21,6 +22,9 @@ export function ProfilesView() {
   const loaded = useLauncher((st) => st.snapshot !== null);
   const active = useLauncher((st) => st.snapshot?.account ?? null);
   const refresh = useLauncher((st) => st.refresh);
+  const play = useUi((st) => st.route.play);
+  const target = useLauncher((st) => play && st.snapshot?.instances.find((i) => i.id === play.id));
+  const blocked = useLauncher((st) => !!st.busyId || (!!target && st.isRunning(target.id)));
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: launcher.listAccounts });
   const [error, setError] = useState("");
@@ -56,6 +60,15 @@ export function ProfilesView() {
           />
         </div>
 
+        {target && (
+          <div className={s.resume} role="status">
+            <span>{active ? "Ready to play" : "Sign in to play"} <strong>{target.name}</strong>{play?.world && ` · ${play.world}`}</span>
+            {active && <Button variant="primary" icon="play_arrow" disabled={blocked} onClick={() => {
+              useUi.getState().navigate("home");
+              void useLauncher.getState().launch(target.id, play?.world);
+            }}>Play</Button>}
+          </div>
+        )}
         {accounts.isError && <Banner message={`Could not load profiles: ${errorMessage(accounts.error)}`} onRetry={() => accounts.refetch()} />}
         {accounts.isPending ? (
           <ul className={s.list} aria-label="Profiles">
@@ -67,7 +80,7 @@ export function ProfilesView() {
               <ProfileRow key={a.id} account={a} selected={a.selected} onUse={() => act(launcher.selectAccount(a.id))} onRemove={() => setRemoving(a)} onEdited={done} />
             ))}
           </ul>
-        ) : accounts.isSuccess ? (
+        ) : accounts.isSuccess && !target ? (
           <p className="subtle">No profiles yet. Sign in below to launch the game.</p>
         ) : null}
         {error && <Banner message={error} onDismiss={() => setError("")} />}

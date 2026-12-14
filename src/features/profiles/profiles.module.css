@@ -34,6 +34,7 @@
   display: flex; flex-direction: column; gap: var(--space-section);
 }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-content); }
+.resume { display: flex; align-items: center; justify-content: space-between; gap: var(--space-content); overflow-wrap: anywhere; }
 .side h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 300; letter-spacing: -0.02em; }
 .spinning :global(.icon) { animation: turn 650ms var(--ease) infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
@@ -88,7 +89,7 @@
 
 .error { margin: 0; color: var(--critical); font-size: 12px; }
 
-@media (max-width: 1000px) {
+@media (max-width: 840px) {
   .view { grid-template-columns: 1fr; height: auto; }
   .stage { min-height: 0; padding: var(--space-region) var(--page-gutter); }
   .turntable { margin-top: 0; }

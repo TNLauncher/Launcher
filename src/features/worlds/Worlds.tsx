@@ -6,13 +6,15 @@ import { Banner, Button, ConfirmDialog, EmptyState, Icon, IconButton, Skeleton, 
 import { errorMessage, lastPlayed } from "@/lib/format";
 import { useLauncher } from "@/store/LauncherContext";
 import type { Instance, World } from "@/types";
-import { backupWorld, worldContext } from "./worldActions";
+import { backupWorld, supportsWorldLaunch, worldContext } from "./worldActions";
 import s from "./worlds.module.css";
 
 /** The instance's `saves/` folder: play a world straight away, copy or delete it. */
 export function Worlds({ instance }: { instance: Instance }) {
   const id = instance.id;
   const worlds = useQuery({ queryKey: ["worlds", id], queryFn: () => launcher.listWorlds(id) });
+  const signedIn = useLauncher((st) => !!st.snapshot?.account);
+  const quick = supportsWorldLaunch(instance);
   const launch = useLauncher((st) => st.launch);
   const running = useLauncher((st) => st.snapshot?.running.includes(id) ?? false);
   const busy = useLauncher((st) => st.busyId !== null);
@@ -48,8 +50,9 @@ export function Worlds({ instance }: { instance: Instance }) {
         <EmptyState icon="public">No worlds yet. Create one in game and it shows up here.</EmptyState>
       ) : (
         <div className={s.list}>
+          {!quick && <span className="muted">Start the game and choose your world in Singleplayer.</span>}
           {list.map((w) => (
-            <div key={w.folder} className={s.world} {...worldContext(id, w.folder,
+            <div key={w.folder} className={s.world} {...worldContext(instance, w.folder,
               { icon: "content_copy", label: "Make a backup", disabled: !!copying, onSelect: () => copy(w.folder) },
               { icon: "delete", label: "Delete…", divide: true, danger: true, disabled: running || busy, onSelect: () => setRemoving(w.folder) },
             )}>
@@ -61,9 +64,9 @@ export function Worlds({ instance }: { instance: Instance }) {
               <div className={s.actions}>
                 <IconButton icon="content_copy" label={`Copy ${w.folder}`} title="Make a copy (backup)" disabled={!!copying} onClick={() => copy(w.folder)} />
                 <IconButton icon="delete" label={`Delete ${w.folder}`} variant="danger" disabled={running || busy} onClick={() => setRemoving(w.folder)} />
-                <Button icon="play_arrow" disabled={running || busy} title="Launch the game straight into this world (Minecraft 1.20+)" onClick={() => launch(id, w.folder)}>
-                  Play
-                </Button>
+                {quick && <Button icon={signedIn ? "play_arrow" : "login"} disabled={running || busy} onClick={() => launch(id, w.folder)}>
+                  {signedIn ? "Play" : "Sign in to play"}
+                </Button>}
               </div>
             </div>
           ))}
