@@ -9,6 +9,8 @@
     radial-gradient(ellipse 55% 60% at 50% 30%, rgb(99 99 102 / 0.22), transparent 70%),
     linear-gradient(to bottom, var(--window), var(--lowest));
 }
+.change-skin { position: absolute; top: var(--page-top); right: var(--page-gutter); z-index: 2; }
+.skin-editor { display: flex; align-items: center; justify-content: space-evenly; flex-wrap: wrap; gap: var(--space-group); }
 .turntable { position: relative; display: grid; justify-items: center; margin-top: -96px; }
 .turntable > :first-child { z-index: 1; }
 .turntable > :first-child:focus-visible { outline-offset: 8px; }

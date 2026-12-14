@@ -17,13 +17,13 @@ A fast, lightweight desktop launcher for **Minecraft: Java Edition**, built with
 
 ## Authentication & Security
 
-TNLauncher **only supports official Microsoft accounts** with an active *Minecraft: Java Edition* license:
+The built-in Microsoft sign-in requires an active *Minecraft: Java Edition* license and follows these steps.
 
-1. **OAuth 2.0 Device Code Flow** (`login.microsoftonline.com`) — Users authenticate directly in their system browser on Microsoft's official sign-in page. TNLauncher never sees or collects user passwords.
+1. **OAuth 2.0 Device Code Flow** (`login.microsoftonline.com`) — Users authenticate directly in their system browser on Microsoft's official sign-in page. TNLauncher never receives the Microsoft password.
 2. **Xbox Live & XSTS Token Exchange** (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`) — Exchanges the Microsoft token for an Xbox Live token and XSTS authorization ticket.
-3. **Minecraft Services Login & Ownership Verification** (`api.minecraftservices.com`) — Authenticates with Minecraft Services and verifies game ownership against `/minecraft/profile` before allowing any profile to be added or launched.
+3. **Minecraft Services Login & Ownership Verification** (`api.minecraftservices.com`) — Authenticates with Minecraft Services and verifies game ownership against `/minecraft/profile` before adding the Microsoft profile.
 
-Unauthenticated or offline launches are not supported.
+Profiles also supports account providers installed as plugins. Only use trusted providers and a separate password. A provider receives its own sign-in form values and may request permission to load a Java agent. Providers that support registration or skin uploads expose those actions in Profiles. Plugin accounts do not confer Minecraft ownership or access to Microsoft services.
 
 ---
 

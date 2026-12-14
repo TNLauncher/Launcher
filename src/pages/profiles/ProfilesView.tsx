@@ -1,4 +1,4 @@
-import { contextActions, View, Banner, Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Skeleton } from "@/shared/ui";
+import { contextActions, View, Banner, Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Pill, PillGroup, Skeleton } from "@/shared/ui";
 import { copyText, writeClipboard } from "@/shared/lib/clipboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import { useUi } from "@/shared/routes";
 import type { Account, DeviceCode } from "@/shared/api/models";
 import { SkinHead, useSkin } from "@/entities/skin";
 import { SkinModel } from "@/features/skin-preview";
+import { SkinEditor } from "./SkinEditor";
 import s from "./profiles.module.css";
 
 /** Player accounts: the one launches use on a turntable, every signed-in one to switch to, and sign-in. */
@@ -26,6 +27,7 @@ export function ProfilesView() {
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: launcher.listAccounts });
   const [error, setError] = useState("");
+  const [editingSkin, setEditingSkin] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [spinning, setSpinning] = useState(false);
 
@@ -43,7 +45,8 @@ export function ProfilesView() {
 
   return (
     <View className={s.view}>
-      <Stage account={active} />
+      <Stage account={active} onSkin={setEditingSkin} />
+      {editingSkin && <SkinEditor account={editingSkin} onClose={() => setEditingSkin(null)} />}
 
       <div className={s.side}>
         <div className={s.sideHead}>
@@ -75,7 +78,7 @@ export function ProfilesView() {
         ) : accounts.data?.length ? (
           <ul className={s.list} aria-label="Profiles">
             {accounts.data.map((a) => (
-              <ProfileRow key={a.id} account={a} selected={a.selected} onUse={() => act(launcher.selectAccount(a.id))} onRemove={() => setRemoving(a)} onEdited={done} />
+              <ProfileRow key={a.id} account={a} selected={a.selected} onSkin={setEditingSkin} onUse={() => act(launcher.selectAccount(a.id))} onRemove={() => setRemoving(a)} onEdited={done} />
             ))}
           </ul>
         ) : accounts.isSuccess && !target ? (
@@ -129,13 +132,15 @@ function useModelScale() {
 }
 
 /** The active profile on a turntable. */
-function Stage({ account }: { account: Account | null }) {
+function Stage({ account, onSkin }: { account: Account | null; onSkin(account: Account): void }) {
+  const canUpload = usePlugins().data?.some((p) => p.id === account?.provider && p.enabled && p.account?.skinUpload);
   const skin = useSkin(account);
   const name = account?.name ?? "No profile";
   const px = useModelScale();
   const [turned, setTurned] = useState(false);
   return (
     <section className={s.stage} aria-label="Active profile">
+      {account && canUpload && <Button className={s.changeSkin} icon="checkroom" onClick={() => onSkin(account)}>Change skin</Button>}
       <div className={s.turntable}>
         <SkinModel skin={skin} px={px} label={account ? `${account.name}'s skin` : "Default skin"} onTurn={() => setTurned(true)} />
         <div className={s.floor} />
@@ -171,13 +176,14 @@ function Uuid({ uuid }: { uuid: string }) {
   );
 }
 
-function ProfileRow(p: { account: Account; selected: boolean; onUse(): void; onRemove(): void; onEdited(): Promise<unknown> }) {
+function ProfileRow(p: { account: Account; selected: boolean; onSkin(account: Account): void; onUse(): void; onRemove(): void; onEdited(): Promise<unknown> }) {
   const { account, selected } = p;
   const skin = useSkin(account);
   // Plugin accounts edit through their provider's own sign-in form; Microsoft names live with Microsoft.
   const plugin = usePlugins().data?.find((x) => x.id === account.provider && x.enabled && x.account);
   const [editing, setEditing] = useState(false);
   const management = [
+    ...(plugin?.account?.skinUpload ? [{ icon: "checkroom", label: "Change skin…", onSelect: () => p.onSkin(account) }] : []),
     ...(plugin ? [{ icon: "edit", label: "Edit", onSelect: () => setEditing(true) }] : []),
     { icon: "delete", label: "Remove…", danger: true, divide: true, onSelect: p.onRemove },
   ];
@@ -304,20 +310,39 @@ function PluginSignIn({ plugin, account, onSignedIn, onCancel }: { plugin: Plugi
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [create, setCreate] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const secret = plugin.account!.fields.find((f) => f.type === "secret");
+  const mode = (register: boolean) => {
+    if (register === create) return;
+    setCreate(register);
+    setError("");
+    setConfirm("");
+    if (secret) setFields((v) => ({ ...v, [secret.key]: "" }));
+  };
   const submit = () => {
+    if (busy) return;
+    if (create && secret && confirm !== (fields[secret.key] ?? "")) return setError("Passwords do not match");
     setBusy(true);
     launcher
-      .pluginLogin(plugin.id, fields, account)
-      .then(() => (setFields({}), setError(""), onSignedIn()), (e) => setError(errorMessage(e)))
+      .pluginLogin(plugin.id, fields, account, create)
+      .then(() => (setFields({}), setConfirm(""), setError(""), onSignedIn()), (e) => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   };
   return (
     <form className={s.form} onSubmit={(e) => (e.preventDefault(), submit())} onKeyDown={(e) => e.key === "Escape" && onCancel?.()}>
+      {!account && plugin.account?.registration && (
+        <PillGroup label="Account action">
+          <Pill pressed={!create} disabled={busy} onClick={() => mode(false)}>Sign in</Pill>
+          <Pill pressed={create} disabled={busy} onClick={() => mode(true)}>Create account</Pill>
+        </PillGroup>
+      )}
       {plugin.account!.fields.map((f, i) => (
         <label key={f.key} className={s.field}>
           <span>{f.label}</span>
           <Input
             type={f.type === "secret" ? "password" : "text"}
+            disabled={busy}
             autoFocus={i === 0}
             spellCheck={false}
             autoComplete="off"
@@ -327,6 +352,12 @@ function PluginSignIn({ plugin, account, onSignedIn, onCancel }: { plugin: Plugi
           {f.hint && <span className={s.fieldHint}>{f.hint}</span>}
         </label>
       ))}
+      {create && secret && (
+        <label className={s.field}>
+          <span>Confirm password</span>
+          <Input type="password" autoComplete="new-password" disabled={busy} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </label>
+      )}
       {error && <p className={s.error} role="alert">{error}</p>}
       {onCancel ? (
         <div className={s.formActions}>
@@ -334,7 +365,7 @@ function PluginSignIn({ plugin, account, onSignedIn, onCancel }: { plugin: Plugi
           <Button type="submit" variant="primary" loading={busy}>Save</Button>
         </div>
       ) : (
-        <Button type="submit" variant="primary" loading={busy}>Sign in with {plugin.name}</Button>
+        <Button type="submit" variant="primary" loading={busy}>{create ? `Create ${plugin.name} account` : `Sign in with ${plugin.name}`}</Button>
       )}
     </form>
   );
