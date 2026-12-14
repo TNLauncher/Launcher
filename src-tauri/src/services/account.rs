@@ -221,7 +221,21 @@ pub async fn session(state: &AppState) -> Result<(Session, String)> {
         return Ok((session, acc.provider));
     }
     let plugin = plugins::enabled(state, &acc.provider)?;
-    let s = plugin.account()?.session(json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data })).await?;
+    let s = match plugin.account()?.session(json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data })).await {
+        Ok(s) => s,
+        // The plugin bridge returns errors as text. Keep the saved sign-in for the next launch.
+        Err(AppError::Plugin(message)) if message.starts_with("tnaccount.session: Network error:") => {
+            let session = Session {
+                name: check_name(&acc.name)?,
+                uuid: check_uuid(&acc.uuid)?,
+                token: "0".into(),
+                user_type: "legacy",
+                jvm_args: vec![],
+            };
+            return Ok((session, "offline".into()));
+        }
+        Err(e) => return Err(e),
+    };
     Ok((plugin_session(state, &plugin, s, &acc.id).await?, acc.provider))
 }
 
@@ -262,6 +276,50 @@ async fn plugin_session(state: &AppState, plugin: &plugins::Plugin, s: PluginSes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn tnaccount_network_failure_only_affects_one_launch() {
+        use crate::plugins::{bridge::Bridge, Registry};
+        use std::sync::{Arc, Weak};
+
+        let root = std::env::temp_dir().join(format!("tn-offline-{}", new_id()));
+        let state = AppState::new(root.clone()).unwrap();
+        let dir = state.paths.plugins_dir().join("tnaccount");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.js"), "").unwrap();
+        let manifest = json!({"api":1,"id":"tnaccount","name":"TN","version":"1","contributes":{"account":{"fields":[]}}});
+        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+        let respond = |answer: std::result::Result<Value, String>| {
+            let bridge = Arc::new_cyclic(|weak: &Weak<Bridge>| {
+                let weak = weak.clone();
+                Bridge::new(move |c| {
+                    assert_eq!(c.method, "session");
+                    assert_eq!(c.args[0]["data"]["sessionToken"], "saved");
+                    weak.upgrade().unwrap().reply(c.id, answer.clone());
+                })
+            });
+            bridge.listening();
+            *state.plugins.write().unwrap() = Registry::load(&[(state.paths.plugins_dir(), false)], vec![], bridge);
+        };
+        let data = json!({"sessionToken":"saved"});
+        add(&state, Account { id: new_id(), provider: "tnaccount".into(), name: "Alex".into(), uuid: "a".repeat(32), microsoft: None, data: data.clone() }).unwrap();
+        respond(Err("Network error: error sending request for url (https://api.tnlauncher.fun/v1/game-sessions)".into()));
+        let (offline, provider) = session(&state).await.unwrap();
+        assert_eq!(provider, "offline");
+        assert_eq!(offline.name, "Alex");
+        assert_eq!(offline.uuid, "a".repeat(32));
+        assert_eq!(offline.token, "0");
+        assert_eq!(offline.user_type, "legacy");
+        assert!(offline.jvm_args.is_empty());
+
+        respond(Err("TNLauncher session expired. Sign in again.".into()));
+        assert!(matches!(session(&state).await, Err(AppError::Plugin(_))));
+        respond(Ok(json!({"name":"Alex","uuid":"a".repeat(32),"data":data,"token":"game","userType":"mojang"})));
+        let (online, provider) = session(&state).await.unwrap();
+        assert_eq!(provider, "tnaccount");
+        assert_eq!(online.token, "game");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn account_actions_require_provider_support_and_preserve_the_session() {
