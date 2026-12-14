@@ -14,6 +14,7 @@ pub mod runtime;
 pub mod screenshots;
 pub mod worlds;
 pub mod skins;
+mod skin_mod;
 
 /// Unix time in seconds.
 pub fn now() -> u64 {

@@ -196,7 +196,7 @@ fn check_uuid(uuid: &str) -> Result<String> {
 }
 
 /// Session for the next launch: the selected account (refreshed if needed).
-pub async fn session(state: &AppState) -> Result<Session> {
+pub async fn session(state: &AppState) -> Result<(Session, String)> {
     let all = load(state);
     let acc = all
         .selected
@@ -208,7 +208,7 @@ pub async fn session(state: &AppState) -> Result<Session> {
     if acc.provider == MICROSOFT {
         let ms = acc.microsoft.clone().ok_or_else(|| AppError::Invalid("Microsoft account has no tokens; sign in again".into()))?;
         if ms.fresh() {
-            return Ok(ms.session());
+            return Ok((ms.session(), acc.provider));
         }
         let ms = auth::refresh(&state.http, &ms).await?;
         let session = ms.session();
@@ -218,11 +218,11 @@ pub async fn session(state: &AppState) -> Result<Session> {
             }
             Ok(())
         })?;
-        return Ok(session);
+        return Ok((session, acc.provider));
     }
     let plugin = plugins::enabled(state, &acc.provider)?;
     let s = plugin.account()?.session(json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data })).await?;
-    plugin_session(state, &plugin, s, &acc.id).await
+    Ok((plugin_session(state, &plugin, s, &acc.id).await?, acc.provider))
 }
 
 async fn plugin_session(state: &AppState, plugin: &plugins::Plugin, s: PluginSession, account_id: &str) -> Result<Session> {
@@ -309,7 +309,9 @@ mod tests {
         login_plugin(&state, "test", json!({"username":"Alex"}), None, true).await.unwrap();
         let id = selected(&state).unwrap().id;
         assert!(login_plugin(&state, "test", json!({}), Some(id.clone()), true).await.is_err());
-        assert_eq!(session(&state).await.unwrap().token, "game");
+        let (session, provider) = session(&state).await.unwrap();
+        assert_eq!(session.token, "game");
+        assert_eq!(provider, "test");
         skins::set_skin(&state, &id, None).await.unwrap();
         load(json!({"fields":[]}));
         assert!(login_plugin(&state, "test", json!({}), None, true).await.is_err());
