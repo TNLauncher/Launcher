@@ -121,6 +121,8 @@ jobs:
       - name: install linux deps
         if: matrix.platform == 'ubuntu-22.04'
         run: |
+          # The Azure mirror took 14 minutes to serve 56 MB on the previous release.
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
 
