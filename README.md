@@ -47,7 +47,8 @@ npm run tauri dev
 # Build production installer / bundle
 npm run tauri build
 
-# Run typechecks and backend unit tests
+# Check frontend boundaries, types and backend unit tests
+npm run check:fsd
 npm run typecheck
 cd src-tauri && cargo test
 ```
@@ -69,12 +70,12 @@ Environment variables are read from `.env` files in the project root (`.env` < `
 
 ```text
 src/                         React 19 + TypeScript frontend
-  api/                       Typed IPC wrappers for Tauri commands
-  store/                     Zustand stores: backend state snapshot & UI navigation
-  components/ui, layout      Design system components and application shell
-  features/<screen>/         Feature views: Home, Profiles, Instances, Modpacks, Mods, Console, Settings
-  plugins/                   Sandboxed iframe plugin host and postMessage bridge
-  types/                     TypeScript mirrors of Rust domain models
+  app/                       Shell, view loaders, startup listeners and global styles
+  pages/                     Screens and their local panels, including instance tabs
+  widgets/                   Project details shared by catalog and instance pages
+  features/                  Actions such as launching, importing and managing worlds
+  entities/                  Launcher state, instance labels, plugin frames, skins and settings
+  shared/                    IPC, backend types, route history, UI kit, libraries and assets
 
 src-tauri/src/               Rust backend (Tauri 2)
   commands/                  Thin #[tauri::command] IPC handlers
@@ -83,6 +84,17 @@ src-tauri/src/               Rust backend (Tauri 2)
   plugins/                   Plugin manifest validator, CSP host serving, and RPC bridge
   storage.rs                 Atomic JSON persistence
 ```
+
+The frontend follows [Feature-Sliced Design](https://feature-sliced.design/docs/reference/layers).
+Each slice imports other slices only through the public entry point of a lower layer.
+Use relative paths within a slice and `@/pages/home`-style imports across slices.
+App and Shared have segments instead of slices. Shared exposes individual API and library
+modules, assets, and the `ui` and `routes` entry points. Markdown has its own entry point
+to keep its parser out of the initial bundle. `src/main.tsx` boots App.
+
+`npm run build` checks boundaries and import cycles before compiling. To exercise the
+mocked IPC scenarios, start `npm run dev` and open `/scripts/performance-check.html`
+and `/scripts/context-menu-check.html` on the dev server.
 
 ---
 

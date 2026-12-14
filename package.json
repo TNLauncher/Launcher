@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run check:fsd && tsc -b && vite build",
+    "check:fsd": "node scripts/check-fsd.mjs",
     "typecheck": "tsc -b",
     "tauri": "tauri",
     "release": "node scripts/release.mjs"
