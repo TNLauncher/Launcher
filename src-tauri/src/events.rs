@@ -1,4 +1,4 @@
-//! Names of the events the backend emits to the main window. Mirrored in src/api and src/plugins/bridge.ts.
+//! Names of the events the backend emits to the main window. Mirrored in src/shared/api.
 
 /// Payload `GameExit`: a game process ended.
 pub const GAME_EXIT: &str = "game-exit";

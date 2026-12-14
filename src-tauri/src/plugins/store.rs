@@ -13,7 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// One plugin the store offers. Mirrored in src/api/sources.ts.
+/// One plugin the store offers. Mirrored in src/shared/api/sources.ts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreEntry {
