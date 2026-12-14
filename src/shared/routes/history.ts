@@ -4,7 +4,7 @@ import type { Hit } from "@/shared/api/sources";
 import type { ContentKind } from "@/shared/api/models";
 
 /** `plugin:<plugin id>:<page id>` = a page a plugin contributes. */
-export type View = "home" | "profiles" | "instances" | "modpacks" | "plugins" | "settings" | `plugin:${string}:${string}`;
+export type View = "home" | "profiles" | "customization" | "instances" | "modpacks" | "plugins" | "settings" | `plugin:${string}:${string}`;
 
 /** Summary of a content item (mod, resource pack, shader) opened on its detail page. */
 export interface ContentTarget {

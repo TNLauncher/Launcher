@@ -2,7 +2,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { call } from "./ipc";
-import type { Account, ContentKind, DeviceCode, GameExit, GameLog, ImportProgress, Instance, InstanceSettings, LaunchEvent, Loader, LoaderBuild, ModFile, RuntimeVersion, Screenshot, Settings, Skin, Snapshot, World } from "@/shared/api/models";
+import type { AccessoryCatalog, AccessoryModel, Account, ContentKind, DeviceCode, GameExit, GameLog, ImportProgress, Instance, InstanceSettings, LaunchEvent, Loader, LoaderBuild, ModFile, RuntimeVersion, Screenshot, Settings, Skin, Outfit, WardrobeSlot, Snapshot, World } from "@/shared/api/models";
 
 export const launcher = {
   getState: () => call<Snapshot>("get_state"),
@@ -19,6 +19,10 @@ export const launcher = {
   removeAccount: (id: string) => call<void>("remove_account", { id }),
   /** null = the account has no skin. */
   accountSkin: (id: string) => call<Skin | null>("account_skin", { id }),
+  accessoryCatalog: (id: string) => call<AccessoryCatalog>("accessory_catalog", { id }),
+  accessoryModel: (id: string, itemId: string) => call<AccessoryModel>("accessory_model", { id, itemId }),
+  wardrobe: (id: string) => call<WardrobeSlot[]>("wardrobe", { id }),
+  setOutfit: (id: string, slot: number, outfit: Outfit | null) => call<void>("set_outfit", { id, slot, outfit }),
   /** Signs in through an account provider plugin; `fields` are its form's values. With `account`, that account is
    *  signed in again in place (e.g. an offline profile renamed). Resolves with the player name. */
   setAccountSkin: (id: string, skin: { png: string; slim: boolean } | null) => call<void>("set_account_skin", { id, skin }),

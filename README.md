@@ -27,6 +27,10 @@ Profiles also supports account providers installed as plugins. Only use trusted 
 
 ### TNLauncher Cosmetics
 
+Choose a TNLauncher profile and open **Customization**. You can try textures even when offline. Saving and applying outfits require the TNLauncher account plugin (1.1.0 or later) and a successful sync. Use **Enable plugin** or **Retry** in the wardrobe to reconnect without losing your preview. Upload a 64×64 skin, select Steve (classic arms) or Alex (slim arms), and add separate 64×32 cape and elytra textures. Use PNG files up to 128 KiB each. Drag the preview to rotate it, or use the arrow keys.
+
+**Save outfit** stores the preview in one of ten named slots on your account. Click a saved outfit to preview it, then **Apply** to wear it. Reopen the tab or use **Sync wardrobe** to fetch changes from another device. Removing a saved outfit leaves your worn appearance intact. Texture URLs are public to anyone who has the link.
+
 With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
 - **Minecraft 1.12.2 through 1.21.11** uses a shared Java agent for the [47 listed releases](https://github.com/TNLauncher/Cosmetics/blob/main/legacy/clients.json), including Vanilla. Launch with the instance JVM argument `-Dtncosmetics.disabled=true` to disable these skin hooks.

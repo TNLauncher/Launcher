@@ -35,7 +35,7 @@ export interface PluginEntry {
   widgets: PluginWidget[];
   settings: PluginSetting[];
   /** Sign-in form when the plugin provides accounts. */
-  account: { fields: PluginSetting[]; registration?: boolean; skinUpload?: boolean } | null;
+  account: { fields: PluginSetting[]; registration?: boolean; skinUpload?: boolean; wardrobe?: boolean; accessories?: boolean } | null;
   /** Set when the plugin is a game runtime. */
   runtime: { hint: string; icon: string; requiresMicrosoft: boolean } | null;
   /** Why the plugin did not load. */

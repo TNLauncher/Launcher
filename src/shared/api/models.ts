@@ -16,6 +16,7 @@ export interface Settings {
   height: number;
   fullscreen: boolean;
   afterLaunch: AfterLaunch;
+  hideOtherAccessories?: boolean;
   /** Owned by the frontend (src/features/navigation/layout.ts); the backend stores it as is. null = defaults. */
   layout: unknown;
 }
@@ -128,6 +129,57 @@ export interface Account {
   uuid: string;
   selected: boolean;
 }
+
+export interface AccessoryItem {
+  id: string;
+  name: string;
+  slot: AccessorySlot;
+  conflicts: AccessorySlot[];
+  colorable: boolean;
+  sha256: string;
+  size: number;
+}
+
+export interface AccessoryCatalog {
+  format: "tn-accessories-v1";
+  revision: number;
+  items: AccessoryItem[];
+  offline: boolean;
+}
+
+type Vec3 = [number, number, number];
+
+export interface AccessoryModel {
+  version: 1;
+  texture: string;
+  bones: {
+    name: string;
+    attachTo?: "head" | "body" | "armL" | "armR" | "legL" | "legR";
+    parent?: string;
+    pivot: Vec3;
+    rotation?: Vec3;
+    cubes: { from: Vec3; size: Vec3; uv: [number, number] }[];
+  }[];
+  clips: Partial<Record<"idle" | "walk" | "fly", {
+    duration: number;
+    tracks: Record<string, [number, number, number, number][]>;
+  }>>;
+}
+
+export type AccessorySlot = "head" | "face" | "neck" | "chest" | "back" | "wings" | "hands" | "waist" | "legs" | "feet" | "tail" | "shoulders";
+export type Accessories = Partial<Record<AccessorySlot, { id: string; color?: string }>>;
+
+export interface Outfit {
+  name: string;
+  slim: boolean;
+  skin: string | null;
+  cape: string | null;
+  elytra: string | null;
+  /** Omit to keep the target slot’s items, send {} to remove all. */
+  accessories?: Accessories;
+}
+
+export type WardrobeSlot = Outfit & { slot: number };
 
 /** A skin; `slim` = Alex model (3px arms). */
 export interface Skin {

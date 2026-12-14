@@ -21,6 +21,7 @@ const DEFAULTS: Omit<Settings, "layout"> = {
   height: 720,
   fullscreen: false,
   afterLaunch: "hide",
+  hideOtherAccessories: false,
 };
 export function SettingsView() {
   const settings = useLauncher((st) => st.snapshot?.settings ?? null);
@@ -96,6 +97,12 @@ export function SettingsView() {
         </Group>
 
         <Group icon="tune" title="Launcher">
+          <Row label="Hide other players’ accessories" hint="Only your accessories will show in compatible games after the next launch.">
+            <div className={cx(fields.settingControl, fields.end)}>
+              <Switch label="Hide other players’ accessories" checked={!!form.hideOtherAccessories}
+                onChange={(hideOtherAccessories) => update({ hideOtherAccessories })} />
+            </div>
+          </Row>
           <Row label="After launch" hint="What the launcher does once the game starts.">
             <div className={cx(fields.settingControl, fields.end)}>
               <Select label="After launch" className={fields.select} value={form.afterLaunch} onChange={(afterLaunch) => update({ afterLaunch })}

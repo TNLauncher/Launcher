@@ -6,6 +6,7 @@ import { arrange, PINNED_VIEWS, useLayout } from "./layout";
 const NAV: { view: View; icon: string; label: string }[] = [
   { view: "home", icon: "sports_esports", label: "Home" },
   { view: "profiles", icon: "badge", label: "Profiles" },
+  { view: "customization", icon: "checkroom", label: "Customization" },
   { view: "instances", icon: "layers", label: "Instances" },
   { view: "modpacks", icon: "inventory_2", label: "Modpacks" },
   { view: "plugins", icon: "extension", label: "Plugins" },

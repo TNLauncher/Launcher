@@ -131,14 +131,15 @@ function useModelScale() {
 
 /** The active profile on a turntable. */
 function Stage({ account, onSkin }: { account: Account | null; onSkin(account: Account): void }) {
-  const canUpload = usePlugins().data?.some((p) => p.id === account?.provider && p.enabled && p.account?.skinUpload);
+  const provider = usePlugins().data?.find((p) => p.id === account?.provider && p.enabled)?.account;
   const skin = useSkin(account);
   const name = account?.name ?? "No profile";
   const px = useModelScale();
   const [turned, setTurned] = useState(false);
   return (
     <section className={s.stage} aria-label="Active profile">
-      {account && canUpload && <Button className={s.changeSkin} icon="checkroom" onClick={() => onSkin(account)}>Change skin</Button>}
+      {provider?.wardrobe ? <Button className={s.changeSkin} icon="checkroom" onClick={() => useUi.getState().navigate("customization")}>Customize</Button>
+        : account && provider?.skinUpload && <Button className={s.changeSkin} icon="checkroom" onClick={() => onSkin(account)}>Change skin</Button>}
       <div className={s.turntable}>
         <SkinModel skin={skin} px={px} label={account ? `${account.name}'s skin` : "Default skin"} onTurn={() => setTurned(true)} />
         <div className={s.floor} />
@@ -181,7 +182,8 @@ function ProfileRow(p: { account: Account; selected: boolean; onSkin(account: Ac
   const plugin = usePlugins().data?.find((x) => x.id === account.provider && x.enabled && x.account);
   const [editing, setEditing] = useState(false);
   const management = [
-    ...(plugin?.account?.skinUpload ? [{ icon: "checkroom", label: "Change skin…", onSelect: () => p.onSkin(account) }] : []),
+    ...(selected && plugin?.account?.wardrobe ? [{ icon: "checkroom", label: "Customize", onSelect: () => useUi.getState().navigate("customization") }]
+      : plugin?.account?.skinUpload ? [{ icon: "checkroom", label: "Change skin…", onSelect: () => p.onSkin(account) }] : []),
     ...(plugin ? [{ icon: "edit", label: "Edit", onSelect: () => setEditing(true) }] : []),
     { icon: "delete", label: "Remove…", danger: true, divide: true, onSelect: p.onRemove },
   ];

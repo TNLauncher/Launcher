@@ -8,6 +8,7 @@ type Lazy = Exclude<Page, "home">;
 // Home is the first screen and stays in the main chunk; the rest load on first visit (or hover, see preloadView).
 const LOADERS: Record<Lazy, () => Promise<ComponentType>> = {
   profiles: () => import("@/pages/profiles").then((m) => m.ProfilesView),
+  customization: () => import("@/pages/profiles").then((m) => m.CustomizationView),
   instances: () => import("@/pages/instances").then((m) => m.InstancesView),
   modpacks: () => import("@/pages/modpacks").then((m) => m.ModpacksView),
   plugins: () => import("@/pages/plugins").then((m) => m.PluginsView),

@@ -38,3 +38,18 @@
   30% { transform: rotateY(14deg) rotateX(-4deg); }
   65% { transform: rotateY(-10deg) rotateX(3deg); }
 }
+
+.flight { position: absolute; transform-style: preserve-3d; }
+.paused .enter { animation: none; }
+.walk .head { animation: none; transform: rotateY(-20deg); }
+.walk .legL, .walk .armR { transform: rotateX(30deg); animation: step 1s ease-in-out infinite; }
+.walk .legR, .walk .armL { transform: rotateX(-30deg); animation: step 1s ease-in-out -0.5s infinite; }
+.walk.still .limb { animation-play-state: paused; }
+@keyframes step {
+  0%, 100% { transform: rotateX(30deg); }
+  50% { transform: rotateX(-30deg); }
+}
+.fly .flight { transform: rotateX(-65deg); }
+.fly .head { animation: none; transform: rotateX(42deg); }
+.fly .armL { animation: none; transform: rotateZ(-20deg) rotateX(-12deg); }
+.fly .armR { animation: none; transform: rotateZ(20deg) rotateX(-12deg); }

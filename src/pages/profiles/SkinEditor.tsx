@@ -6,21 +6,8 @@ import { launcher } from "@/shared/api/launcher";
 import type { Account, Skin } from "@/shared/api/models";
 import { errorMessage } from "@/shared/lib/format";
 import { Button, Dialog, Pill, PillGroup } from "@/shared/ui";
+import { readTexture } from "./readTexture";
 import s from "./profiles.module.css";
-
-async function readSkin(file: File) {
-  if (file.size > 128 * 1024) throw new Error();
-  const header = new DataView(await file.slice(0, 24).arrayBuffer());
-  if (header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a ||
-      header.getUint32(16) !== 64 || header.getUint32(20) !== 64) throw new Error();
-  // Only upload pixels. Local PNGs can contain private text and other metadata.
-  const image = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 64;
-  canvas.getContext("2d")!.drawImage(image, 0, 0);
-  image.close();
-  return canvas.toDataURL("image/png");
-}
 
 export function SkinEditor({ account, onClose }: { account: Account; onClose(): void }) {
   const qc = useQueryClient();
@@ -35,7 +22,7 @@ export function SkinEditor({ account, onClose }: { account: Account; onClose(): 
     setBusy(true);
     setError("");
     try {
-      setDraft({ texture: await readSkin(file), slim: preview?.slim ?? false });
+      setDraft({ texture: await readTexture(file, 64), slim: preview?.slim ?? false });
     } catch {
       setDraft(undefined);
       setError("Choose a valid 64×64 PNG up to 128 KiB.");
