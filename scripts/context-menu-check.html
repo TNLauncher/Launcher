@@ -42,6 +42,13 @@
       case "save_settings": Object.assign(settings, args.settings); return;
       case "set_instance_settings": instance.settings = args.settings; return;
       case "list_accounts": return [account];
+      case "list_plugins": return [{
+        id: "tnaccount", name: "TNLauncher", enabled: true, pages: [], widgets: [], instanceTabs: [], permissions: { jvm: true },
+        account: { registration: true, fields: [
+          { key: "username", label: "Player name", type: "text" },
+          { key: "password", label: "Password", type: "secret" },
+        ] },
+      }];
       case "launch":
         if (args.world) {
           failedLaunches.push(args.world);
@@ -71,7 +78,7 @@
   }, { shouldMockEvents: true });
   mockWindows("main");
   window.isTauri = true;
-  window.__TAURI_INTERNALS__.convertFileSrc = (path) => path;
+  window.__TAURI_INTERNALS__.convertFileSrc = (path, protocol) => protocol === "plugin" ? "about:blank#" : path;
 
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const wait = async (find) => {
@@ -298,6 +305,32 @@
     rightClick(profile, profileRect.left + 5, profileRect.top + 5);
     (await wait(() => item("Copy UUID"))).click();
     await wait(() => clipboard === dashedUuid);
+    const provider = await wait(() => [...document.querySelectorAll("button[aria-expanded]")].find((el) => el.textContent.includes("TNLauncher")));
+    provider.click();
+    const player = await wait(() => document.querySelector('input[autocomplete="username"]'));
+    edit(player, "Test_Player");
+    const password = document.querySelector('input[autocomplete="current-password"]');
+    edit(password, "test-password");
+    document.querySelector('button[aria-label="Show password"]').click();
+    await wait(() => password.type === "text");
+    password.focus();
+    password.select();
+    rightClick(password);
+    await wait(menu);
+    assert(!item("Copy") && !item("Cut"), "Revealed passwords must keep the password context menu");
+    key("Escape");
+    await wait(() => !menu());
+    button("Create account").click();
+    const confirmation = await wait(() => document.querySelectorAll('input[autocomplete="new-password"]')[1]);
+    const submit = confirmation.form.querySelector('button[type="submit"]');
+    assert(submit.getBoundingClientRect().bottom <= innerHeight, "Registration must reveal the submit button");
+    const first = confirmation.form.querySelector('input[type="password"]');
+    assert(player.value === "Test_Player" && !first.value, "Changing modes must keep the name and clear the password");
+    edit(first, "test-password");
+    submit.click();
+    await wait(() => document.activeElement === confirmation && confirmation.getAttribute("aria-invalid") === "true");
+    edit(confirmation, "test-password");
+    await wait(() => confirmation.getAttribute("aria-invalid") === "false");
     result.textContent = "PASS";
   } catch (error) {
     result.textContent = `FAIL: ${error.message}`;
