@@ -64,7 +64,7 @@
 /* Sign-in methods follow the list directly, in the same row family, so adding sits where you look for profiles. */
 .add { display: flex; flex-direction: column; gap: var(--space-content); }
 .add-title { margin: 0; font-size: 14px; line-height: 1.3; font-weight: 600; }
-.provider { border-radius: 16px; border: 1px solid var(--card-border); transition: background var(--quick) var(--butter), border-color var(--quick) var(--butter); }
+.provider { scroll-margin-block: var(--space-content); border-radius: 16px; border: 1px solid var(--card-border); transition: background var(--quick) var(--butter), border-color var(--quick) var(--butter); }
 .provider:has([aria-expanded="true"]), .provider:has(.provider-body) { background: rgb(99 99 102 / 0.06); }
 .provider-head {
   width: 100%; display: flex; align-items: center; gap: var(--space-content); padding: var(--pad-card); border-radius: 15px; text-align: left; color: var(--muted);
@@ -72,24 +72,43 @@
 }
 .provider-head:hover:not(:disabled) { background: var(--panel); color: var(--fg); }
 .provider-head:disabled { cursor: progress; }
-.provider-head .row-sub { line-height: 15px; color: var(--subtle); }
-.provider-head .row-name { color: var(--fg); }
+.provider-head .row-sub { font-size: 12px; line-height: 17px; margin-top: var(--space-glyph); overflow-wrap: anywhere; }
+.provider-head .row-name { font-size: 14px; color: var(--fg); }
 .provider-head > :global(.icon) { flex: none; transition: rotate var(--soft) var(--butter); }
 .provider-head[aria-expanded="true"] > :global(.icon) { rotate: 180deg; }
 .provider-body { padding: 0 var(--pad-card) var(--pad-card); display: flex; flex-direction: column; gap: var(--space-sibling); }
 
 .form { display: flex; flex-direction: column; gap: var(--space-content); }
 .form > button { width: 100%; }
-.form-actions { display: flex; justify-content: flex-end; gap: var(--space-sibling); }
 .field { display: flex; flex-direction: column; gap: var(--space-label); font-size: 12px; color: var(--muted); }
 .field-hint { font-size: 11px; color: var(--subtle); }
 
+.sign-in {
+  display: flex; flex-direction: column; gap: var(--space-group);
+  scroll-margin-block: var(--space-section); overflow-wrap: anywhere;
+}
+.mode { padding: 3px; border-radius: var(--r-sm); background: var(--lowest); overflow: visible; }
+.mode button { flex: 1; justify-content: center; height: 30px; border-radius: 7px; background: transparent; }
+.mode button:hover { color: var(--fg); background: var(--card); }
+.mode button[aria-pressed="true"] { background: var(--btn-hover); color: var(--fg); box-shadow: var(--highlight), var(--shadow-soft); }
+.sign-in .field { font-size: 13px; color: var(--fg); }
+.sign-in .field-hint, .notice { color: var(--muted); font-size: 12px; }
+.notice { display: flex; align-items: center; gap: var(--space-label); }
+.control { position: relative; }
+.control input { height: 36px; width: 100%; font-size: 13px; }
+.control:has(button) input { padding-right: 40px; }
+.control button { position: absolute; right: 2px; top: 2px; border: 0; background: transparent; color: var(--muted); }
+.control button:hover { color: var(--fg); background: var(--card); }
+.control button :global(.icon) { font-size: 18px; }
+.form-actions { display: flex; gap: var(--space-sibling); }
+.form-actions button[type="submit"] { flex: 1; }
+
 .code { display: flex; flex-direction: column; gap: var(--space-sibling); padding: var(--pad-card); border-radius: var(--r-sm); background: rgb(0 0 0 / 0.2); border: 1px solid var(--card-border); font-size: 12px; }
 .code-row { display: flex; align-items: center; justify-content: space-between; }
-.code-link { align-self: flex-start; padding: 0; font-family: var(--mono); font-size: 11px; }
+.code-link { align-self: flex-start; min-height: 28px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .code-row strong { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: 0.14em; color: var(--fg); }
 
-.error { margin: 0; color: var(--critical); font-size: 12px; }
+.error { overflow-wrap: anywhere; margin: 0; color: var(--critical); font-size: 12px; }
 
 @media (max-width: 840px) {
   .view { grid-template-columns: 1fr; height: auto; }

@@ -67,7 +67,7 @@ export function contextActions(label: string, items: MenuItem[] | ((target: Even
 function fieldItems(field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] {
   const { selectionStart: start, selectionEnd: end, value } = field;
   const selected = start !== null && end !== null && start !== end;
-  const password = field instanceof HTMLInputElement && field.type === "password";
+  const password = field instanceof HTMLInputElement && (field.type === "password" || field.hasAttribute("data-secret"));
   const sameField = () => field.isConnected && document.activeElement === field && !field.disabled && !field.readOnly &&
     field.value === value && field.selectionStart === start && field.selectionEnd === end;
   const items: MenuItem[] = [];

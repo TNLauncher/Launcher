@@ -1,7 +1,7 @@
-import { contextActions, View, Banner, Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Pill, PillGroup, Skeleton } from "@/shared/ui";
+import { contextActions, View, Banner, Button, ConfirmDialog, Dot, Icon, IconButton, Input, Menu, Pill, PillGroup, Skeleton, toast } from "@/shared/ui";
 import { copyText, writeClipboard } from "@/shared/lib/clipboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { launcher } from "@/shared/api/launcher";
 import { type PluginEntry } from "@/shared/api/sources";
@@ -81,8 +81,6 @@ export function ProfilesView() {
               <ProfileRow key={a.id} account={a} selected={a.selected} onSkin={setEditingSkin} onUse={() => act(launcher.selectAccount(a.id))} onRemove={() => setRemoving(a)} onEdited={done} />
             ))}
           </ul>
-        ) : accounts.isSuccess && !target ? (
-          <p className="subtle">No profiles yet. Sign in below to launch the game.</p>
         ) : null}
         {error && <Banner message={error} onDismiss={() => setError("")} />}
 
@@ -114,7 +112,7 @@ function useCopy(): [boolean, (text: string) => void] {
     const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
   }, [copied]);
-  return [copied, (text) => void writeClipboard(text).then(() => setCopied(true), () => {})];
+  return [copied, (text) => void writeClipboard(text).then(() => setCopied(true), () => toast("Could not copy to clipboard", "critical"))];
 }
 
 /** Skin pixel size: whole screen pixels per texel keep the edges crisp; the model takes about half the stage. */
@@ -215,7 +213,7 @@ function ProfileRow(p: { account: Account; selected: boolean; onSkin(account: Ac
       </div>
       {editing && plugin && (
         <div className={s.edit}>
-          <PluginSignIn plugin={plugin} account={account.id} onSignedIn={() => p.onEdited().then(() => setEditing(false))} onCancel={() => setEditing(false)} />
+          <PluginSignIn plugin={plugin} account={account} onSignedIn={() => p.onEdited().then(() => setEditing(false))} onCancel={() => setEditing(false)} />
         </div>
       )}
     </li>
@@ -226,6 +224,7 @@ function ProfileRow(p: { account: Account; selected: boolean; onSkin(account: Ac
 function AddProfile({ onSignedIn }: { onSignedIn(): Promise<unknown> }) {
   const providers = (usePlugins().data ?? []).filter((p) => p.enabled && p.account);
   const [open, setOpen] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   return (
     <section className={s.add} aria-labelledby="add-profile">
       <h2 id="add-profile" className={s.addTitle}>Add a profile</h2>
@@ -235,12 +234,16 @@ function AddProfile({ onSignedIn }: { onSignedIn(): Promise<unknown> }) {
           <ProviderRow
             key={p.id}
             name={p.name}
-            hint={p.permissions.jvm ? `${p.description} Loads a Java agent into the game.` : p.description}
+            hint={p.id === "tnaccount" ? "Sign in or create an account to share skins." : p.description}
             icon="expand_more"
             open={open === p.id}
+            disabled={submitting}
             onClick={() => setOpen(open === p.id ? null : p.id)}
           >
-            {open === p.id && <PluginSignIn plugin={p} onSignedIn={() => onSignedIn().then(() => setOpen(null))} />}
+            {open === p.id && (
+              <PluginSignIn plugin={p} onBusy={setSubmitting}
+                onSignedIn={() => onSignedIn().then(() => setOpen(null))} />
+            )}
           </ProviderRow>
         ))}
       </ul>
@@ -249,10 +252,20 @@ function AddProfile({ onSignedIn }: { onSignedIn(): Promise<unknown> }) {
 }
 
 /** One sign-in method; `open` marks a row that discloses a form, rather than one that acts directly. */
-function ProviderRow(p: { name: string; hint: string; icon: string; busy?: boolean; open?: boolean; onClick(): void; children?: ReactNode }) {
+function ProviderRow(p: { name: string; hint: string; icon: string; busy?: boolean; disabled?: boolean; open?: boolean; onClick(): void; children?: ReactNode }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const expanded = Boolean(p.children);
+  useLayoutEffect(() => {
+    if (expanded) trigger.current?.parentElement?.scrollIntoView({ block: "nearest" });
+  }, [expanded]);
   return (
-    <li className={s.provider}>
-      <button type="button" className={cx(s.providerHead, "sheen")} aria-expanded={p.open} disabled={p.busy} onClick={p.onClick}>
+    <li className={s.provider} onKeyDown={(e) => {
+      if (p.open && !p.disabled && e.key === "Escape" && !e.nativeEvent.isComposing) {
+        p.onClick();
+        trigger.current?.focus();
+      }
+    }}>
+      <button ref={trigger} type="button" className={cx(s.providerHead, "sheen")} aria-expanded={p.open} disabled={p.busy || p.disabled} onClick={p.onClick}>
         <span className={s.rowText}>
           <span className={s.rowName}>{p.name}</span>
           <span className={s.rowSub}>{p.hint}</span>
@@ -272,101 +285,201 @@ function MicrosoftSignIn({ onSignedIn }: { onSignedIn(): Promise<unknown> }) {
   async function signIn() {
     setMs({});
     setError("");
-    await launcher.microsoftLogin((code) => setMs({ code })).then(onSignedIn, (e) => setError(errorMessage(e)));
-    setMs(null);
+    try {
+      await launcher.microsoftLogin((code) => setMs({ code }));
+      await onSignedIn();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setMs(null);
+    }
   }
 
+  const code = ms?.code;
   return (
     <ProviderRow
       name="Microsoft"
-      hint={ms?.code ? "Waiting for you to finish in the browser…" : "Your licensed Minecraft: Java Edition, for online servers and Realms."}
+      hint={ms ? (code ? "Continue in your browser." : "Opening your browser…") : "Minecraft: Java Edition, online servers and Realms."}
       icon="arrow_forward"
       busy={!!ms}
       onClick={signIn}
     >
-      {ms?.code && (
+      {code ? (
         <div className={s.code} role="status">
-          <span className="subtle">Enter this code on the Microsoft page that opened in your browser. Didn’t open? Use the link below.</span>
+          <span>Enter this code on the Microsoft sign-in page.</span>
           <div className={s.codeRow}>
-            <strong className={cx("mono", "selectable")}>{ms.code.userCode}</strong>
+            <strong className={cx("mono", "selectable")}>{code.userCode}</strong>
             <IconButton
               icon={copied ? "check" : "content_copy"}
               label={copied ? "Copied" : "Copy code"}
-              onClick={() => copy(ms.code!.userCode)}
+              onClick={() => copy(code.userCode)}
             />
           </div>
-          <Button variant="link" className={s.codeLink} onClick={() => openUrl(ms.code!.verificationUri)}>
-            {ms.code.verificationUri.replace(/^https?:\/\//, "")}
+          <Button variant="link" icon="open_in_new" className={s.codeLink} onClick={() => {
+            setError("");
+            void openUrl(code.verificationUri).catch((e) => setError(errorMessage(e)));
+          }}>
+            {code.verificationUri.replace(/^https?:\/\//, "")}
           </Button>
+          {error && <p className={s.error} role="alert">{error}</p>}
         </div>
-      )}
-      {error && <p className={s.error} role="alert">{error}</p>}
+      ) : error && <p className={s.error} role="alert">{error}</p>}
     </ProviderRow>
   );
 }
 
-/** The sign-in form an account provider plugin declares; with `account`, it signs that account in again in place. */
-function PluginSignIn({ plugin, account, onSignedIn, onCancel }: { plugin: PluginEntry; account?: string; onSignedIn(): Promise<unknown>; onCancel?(): void }) {
-  const [fields, setFields] = useState<Record<string, string>>({});
+function AccountField(p: {
+  label: string; value: string; onChange(value: string): void; disabled: boolean;
+  secret?: boolean; autoComplete?: string; autoFocus?: boolean; hint?: string; error?: string;
+}) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={s.field}>
+      <label htmlFor={id}>{p.label}</label>
+      <div className={s.control}>
+        <Input
+          id={id}
+          type={p.secret && !shown ? "password" : "text"}
+          data-secret={p.secret || undefined}
+          disabled={p.disabled}
+          autoFocus={p.autoFocus}
+          spellCheck={false}
+          autoComplete={p.autoComplete ?? "off"}
+          aria-invalid={!!p.error}
+          aria-describedby={p.error || p.hint ? id + "-help" : undefined}
+          value={p.value}
+          onChange={(e) => p.onChange(e.target.value)}
+        />
+        {p.secret && (
+          <IconButton
+            icon={shown ? "visibility_off" : "visibility"}
+            label={`${shown ? "Hide" : "Show"} ${p.label.toLowerCase()}`}
+            disabled={p.disabled}
+            onClick={() => setShown(!shown)}
+          />
+        )}
+      </div>
+      {p.error ? <span id={id + "-help"} className={s.error} role="alert">{p.error}</span>
+        : p.hint && <span id={id + "-help"} className={s.fieldHint}>{p.hint}</span>}
+    </div>
+  );
+}
+
+/** Existing profiles sign in again in place, without a registration option. */
+function PluginSignIn({ plugin, account, onSignedIn, onCancel, onBusy }: {
+  plugin: PluginEntry; account?: Account; onSignedIn(): Promise<unknown>; onCancel?(): void; onBusy?(busy: boolean): void;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const tn = plugin.id === "tnaccount";
+  const playerName = tn || plugin.id === "offline";
+  const [fields, setFields] = useState<Record<string, string>>(account && playerName ? { username: account.name } : {});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ field?: string; message: string }>();
   const [create, setCreate] = useState(false);
   const [confirm, setConfirm] = useState("");
-  const secret = plugin.account!.fields.find((f) => f.type === "secret");
-  const mode = (register: boolean) => {
+  const spec = plugin.account!;
+  const secret = spec.fields.find((f) => f.type === "secret");
+  const passwordMode = create ? "new-password" : "current-password";
+
+  useLayoutEffect(() => {
+    const node = form.current!;
+    if (error?.field) node.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+    node.scrollIntoView({ block: "nearest" });
+    const resize = () => {
+      if (node.contains(document.activeElement)) node.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [create, error]);
+
+  function mode(register: boolean) {
     if (register === create) return;
     setCreate(register);
-    setError("");
+    setError(undefined);
     setConfirm("");
-    if (secret) setFields((v) => ({ ...v, [secret.key]: "" }));
-  };
-  const submit = () => {
+    setFields((values) => {
+      const next = { ...values };
+      for (const f of spec.fields) if (f.type === "secret") delete next[f.key];
+      return next;
+    });
+  }
+
+  async function submit() {
     if (busy) return;
-    if (create && secret && confirm !== (fields[secret.key] ?? "")) return setError("Passwords do not match");
+    if (playerName && !/^[A-Za-z0-9_]{3,16}$/.test(fields.username?.trim() ?? "")) {
+      return setError({ field: "username", message: "Use 3–16 letters (A–Z), numbers or underscores." });
+    }
+    if (tn && !fields.password) return setError({ field: "password", message: "Enter your password." });
+    if (tn && create && [...fields.password].length < 12) {
+      return setError({ field: "password", message: "Use at least 12 characters." });
+    }
+    if (create && secret && confirm !== (fields[secret.key] ?? "")) {
+      return setError({ field: "$confirm", message: "Passwords do not match." });
+    }
+    setError(undefined);
     setBusy(true);
-    launcher
-      .pluginLogin(plugin.id, fields, account, create)
-      .then(() => (setFields({}), setConfirm(""), setError(""), onSignedIn()), (e) => setError(errorMessage(e)))
-      .finally(() => setBusy(false));
-  };
+    onBusy?.(true);
+    try {
+      await launcher.pluginLogin(plugin.id, fields, account?.id, create);
+      setFields({});
+      setConfirm("");
+      await onSignedIn();
+    } catch (e) {
+      const message = errorMessage(e).replace(/^Plugin error: [\w-]+\.login: /, "");
+      setError({ message, field: tn && message === "That player name is taken" ? "username" : undefined });
+    } finally {
+      setBusy(false);
+      onBusy?.(false);
+    }
+  }
+
   return (
-    <form className={s.form} onSubmit={(e) => (e.preventDefault(), submit())} onKeyDown={(e) => e.key === "Escape" && onCancel?.()}>
-      {!account && plugin.account?.registration && (
-        <PillGroup label="Account action">
+    <form ref={form} className={s.signIn} aria-busy={busy}
+      onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      onKeyDown={(e) => { if (!busy && e.key === "Escape") onCancel?.(); }}>
+      {!account && spec.registration && (
+        <PillGroup className={s.mode} label="Account action">
           <Pill pressed={!create} disabled={busy} onClick={() => mode(false)}>Sign in</Pill>
           <Pill pressed={create} disabled={busy} onClick={() => mode(true)}>Create account</Pill>
         </PillGroup>
       )}
-      {plugin.account!.fields.map((f, i) => (
-        <label key={f.key} className={s.field}>
-          <span>{f.label}</span>
-          <Input
-            type={f.type === "secret" ? "password" : "text"}
-            disabled={busy}
-            autoFocus={i === 0}
-            spellCheck={false}
-            autoComplete="off"
-            value={fields[f.key] ?? ""}
-            onChange={(e) => setFields((v) => ({ ...v, [f.key]: e.target.value }))}
-          />
-          {f.hint && <span className={s.fieldHint}>{f.hint}</span>}
-        </label>
+      {spec.fields.map((f, i) => (
+        <AccountField
+          key={f.type === "secret" ? `${f.key}:${create}` : f.key}
+          label={f.label}
+          secret={f.type === "secret"}
+          disabled={busy}
+          autoFocus={account && tn ? f.key === "password" : i === 0}
+          autoComplete={tn ? (f.type === "secret" ? passwordMode : "username") : "off"}
+          hint={tn && !create ? undefined : f.hint}
+          error={error?.field === f.key ? error.message : undefined}
+          value={fields[f.key] ?? ""}
+          onChange={(value) => {
+            setFields({ ...fields, [f.key]: value });
+            if (!error?.field || error.field === f.key || (error.field === "$confirm" && f === secret)) setError(undefined);
+          }}
+        />
       ))}
       {create && secret && (
-        <label className={s.field}>
-          <span>Confirm password</span>
-          <Input type="password" autoComplete="new-password" disabled={busy} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-        </label>
+        <AccountField label="Confirm password" secret autoComplete="new-password" disabled={busy}
+          value={confirm} error={error?.field === "$confirm" ? error.message : undefined}
+          onChange={(value) => {
+            setConfirm(value);
+            if (error?.field === "$confirm") setError(undefined);
+          }}
+        />
       )}
-      {error && <p className={s.error} role="alert">{error}</p>}
-      {onCancel ? (
-        <div className={s.formActions}>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy}>Save</Button>
-        </div>
-      ) : (
-        <Button type="submit" variant="primary" loading={busy}>{create ? `Create ${plugin.name} account` : `Sign in with ${plugin.name}`}</Button>
+      {plugin.permissions.jvm && (
+        <div className={s.notice}><Icon name="info" size={16} />Loads a Java agent into the game.</div>
       )}
+      {error && !error.field && <p className={s.error} role="alert">{error.message}</p>}
+      <div className={s.formActions}>
+        {account && <Button size="lg" disabled={busy} onClick={onCancel}>Cancel</Button>}
+        <Button type="submit" variant="primary" size="lg" loading={busy}>
+          {account ? "Save" : create ? "Create account" : secret ? "Sign in" : "Add profile"}
+        </Button>
+      </div>
     </form>
   );
 }
