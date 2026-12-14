@@ -13,9 +13,11 @@ export function PatchNotes() {
     <div className={`${s.cell} ${s.pane} ${s.newsPane}`}>
       <SectionHead title="Patch notes" />
       {failed ? (
-        <p className={s.newsEmpty}>Patch notes are unavailable offline.</p>
+        <p className={s.newsEmpty}>Could not load patch notes.</p>
       ) : !notes ? (
         <div className={s.news}>{Array.from({ length: 3 }, (_, i) => <Skeleton key={i} height={36} />)}</div>
+      ) : !notes.length ? (
+        <p className={s.newsEmpty}>No patch notes yet.</p>
       ) : (
         <ol className={s.news}>
           {notes.map((n) => (

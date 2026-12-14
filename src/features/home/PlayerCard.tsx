@@ -34,7 +34,7 @@ export function PlayerCard() {
         loaded && (
           <div className={s.playerName}>
             <strong>Not signed in</strong>
-            <Button size="sm" variant="primary" icon="login" onClick={() => navigate("profiles")}>Sign in</Button>
+            <Button size="sm" icon="login" onClick={() => navigate("profiles")}>Sign in</Button>
           </div>
         )
       )}

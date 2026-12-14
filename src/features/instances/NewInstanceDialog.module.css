@@ -6,8 +6,7 @@
 .label { font-size: 12px; color: var(--muted); }
 .label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sibling); min-height: 20px; }
 .field { display: flex; flex-direction: column; gap: var(--space-label); }
-/* Name level with the top of the loader list, versions level with its bottom. */
-.side { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-group); padding: var(--pad-list) 0; }
+.side { display: flex; flex-direction: column; gap: var(--space-group); padding: var(--pad-list) 0; }
 .versions { display: flex; flex-direction: column; gap: var(--space-group); }
 
 .loaders { display: flex; flex-direction: column; gap: var(--space-unit); min-width: 0; padding: var(--pad-list); border: 1px solid var(--card-border); border-radius: var(--r-md); background: rgb(0 0 0 / 0.14); }

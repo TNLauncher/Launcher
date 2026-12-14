@@ -15,7 +15,7 @@ const LOADER_HINT: Record<Loader, string> = {
   vanilla: "The game, no mods",
   fabric: "Lightweight, quick to update",
   quilt: "Runs most Fabric mods",
-  forge: "Classic, the biggest mod library",
+  forge: "Large mod library",
   neoforge: "Modern Forge, 1.20.2 and up",
   liteloader: "Legacy, up to 1.12.2",
 };

@@ -1,1 +1,2 @@
 .main { position: fixed; top: 40px; left: var(--sidebar-w); right: 0; bottom: 0; overflow-y: auto; background: var(--view); }
+.main[data-view="home"] { scroll-padding-bottom: calc(var(--dock-h) + var(--space-sibling)); }

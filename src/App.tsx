@@ -69,7 +69,7 @@ function Shell() {
     <>
       <Sidebar />
       <Titlebar />
-      <main ref={main} className={s.main}>
+      <main ref={main} className={s.main} data-view={view}>
         {/* Keyed by view: a crashed screen resets as soon as you navigate away. */}
         <ErrorBoundary key={view}>
           <Suspense fallback={<Loading>Loading page…</Loading>}>

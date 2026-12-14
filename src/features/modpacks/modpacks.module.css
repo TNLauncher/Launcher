@@ -67,7 +67,7 @@
 .pack-icon.big { width: 88px; height: 88px; border-radius: 20px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); border: 1px solid rgb(255 255 255 / 0.12); }
 .pack-icon.big :global(.icon) { font-size: 40px; }
 .pack-hero-text { display: flex; flex-direction: column; gap: var(--space-sibling); min-width: 0; }
-.pack-hero-text h1 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.pack-hero-text h1 { overflow-wrap: anywhere; margin: 0; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
 .pack-hero-text p { margin: 0; max-width: 64ch; font-size: 13px; line-height: 1.5; color: rgb(245 245 247 / 0.78); }
 .pack-hero-text .pack-meta { margin-top: var(--space-unit); font-size: 12px; color: rgb(245 245 247 / 0.72); }
 .pack-hero-text .pack-meta b { color: var(--fg); font-weight: 500; }

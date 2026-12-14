@@ -89,7 +89,7 @@ export function InstancesView() {
           <div className={s.toolbarLeft}>
             <SearchInput className={s.search} label="Filter instances" value={query} onChange={setQuery} />
             <div className={s.vsep} />
-            <PillGroup label="Loader">
+            <PillGroup label="Loader" wrap>
               {FILTERS.filter((k) => k === "all" || counts[k]).map((k) => (
                 <Pill key={k} pressed={loader === k} onClick={() => setLoader(k)} count={counts[k] ?? 0}>
                   {k === "all" ? "All" : LOADERS[k]}

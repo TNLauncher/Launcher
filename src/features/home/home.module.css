@@ -44,7 +44,7 @@
 }
 .stage-icon img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
 .stage-icon :global(.icon) { font-size: 22px; }
-.stage-cta { margin-top: var(--space-sibling); }
+.stage-body p { margin: 0; }
 
 /* Player: the skin turntable stands on a soft floor shadow. */
 .player { display: flex; flex-direction: column; background: var(--view); }

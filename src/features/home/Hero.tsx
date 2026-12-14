@@ -17,7 +17,7 @@ import s from "./home.module.css";
 export function Hero() {
   const inst = useSelectedInstance();
   const loaded = useLauncher((st) => st.snapshot !== null);
-  const openNewInstance = useUi((st) => st.openNewInstance);
+  const signedIn = useLauncher((st) => !!st.snapshot?.account);
 
   if (!inst) {
     return (
@@ -26,11 +26,8 @@ export function Hero() {
         <div className={s.stageBody}>
           {loaded && (
             <>
-              <h1>No instances yet</h1>
-              <Meta items={["Create one to download Minecraft and start playing."]} />
-              <div className={s.stageCta}>
-                <Button variant="primary" icon="add" onClick={openNewInstance}>Create instance</Button>
-              </div>
+              <h1>Create your first instance</h1>
+              <p>{signedIn ? "Choose a Minecraft version or start from a modpack." : "Choose a version or modpack, then sign in to play."}</p>
             </>
           )}
         </div>

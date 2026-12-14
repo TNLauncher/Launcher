@@ -29,7 +29,7 @@ const BUILTIN: Widget[] = [
   { id: "worlds", title: "Worlds", icon: "public", span: 4, render: (inst) => inst && <RecentWorlds key={inst.id} inst={inst} /> },
   { id: "spec", title: "Details", icon: "info", span: 4, render: (inst) => inst && <InstanceSpec key={inst.id} inst={inst} /> },
   { id: "news", title: "Patch notes", icon: "newspaper", span: 4, render: () => <PatchNotes /> },
-  { id: "instances", title: "Instances", icon: "layers", span: 12, render: () => <InstanceTiles /> },
+  { id: "instances", title: "Instances", icon: "layers", span: 12, render: (inst) => inst && <InstanceTiles /> },
 ];
 
 export const DEFAULT_HOME: Slot[] = BUILTIN.map(({ id, span }) => ({ id, span }));
