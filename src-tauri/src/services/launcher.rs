@@ -131,7 +131,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
     progress(Stage::Resolving, 0, 0);
     // Before the downloads, so an expired sign-in fails fast.
     let (session, provider) = super::account::session(&state).await?;
-    let mut skin_status = None;
+    let mut cosmetics_status = None;
     if let Some(w) = world {
         crate::paths::safe_file(w)?;
     }
@@ -147,7 +147,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
             if world.is_some() && !command::supports_quick_play(&v) {
                 return Err(AppError::Unsupported("Opening a world from the launcher needs Minecraft 1.20 or newer".into()));
             }
-            skin_status = Some(super::skin_mod::prepare(&state, &inst, &provider).await?);
+            cosmetics_status = Some(super::cosmetics::prepare(&state, &inst, &provider).await?);
             let cmd = command::build(
                 &v,
                 &command::LaunchOptions {
@@ -172,8 +172,8 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
 
     progress(Stage::Starting, 0, 0);
     let log = Arc::new(File::create(game_dir.join("launcher.log"))?);
-    if let Some(status) = skin_status {
-        let _ = writeln!(&*log, "TNLauncher Skins: {status}");
+    if let Some(status) = cosmetics_status {
+        let _ = writeln!(&*log, "TNLauncher Cosmetics: {status}");
     }
     cmd.envs(inst.settings.env_vars()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if stdin.is_some() {

@@ -25,9 +25,9 @@ The built-in Microsoft sign-in requires an active *Minecraft: Java Edition* lice
 
 Profiles also supports account providers installed as plugins. Only use trusted providers and a separate password. A provider receives its own sign-in form values and may request permission to load a Java agent. Providers that support registration or skin uploads expose those actions in Profiles. Plugin accounts do not confer Minecraft ownership or access to Microsoft services.
 
-### Multiplayer skins
+### TNLauncher Cosmetics
 
-With the TNLauncher account plugin, starting a compatible Java instance installs [TNLauncher Skins](https://github.com/TNLauncher/Skins) as `mods/tnlauncher-skins.jar`. The first supported game is Minecraft 26.4 with Fabric 0.20.1+, Forge 67.0.5+ or NeoForge 26.4.0.32-beta+. Disable this file in the instance's Mods tab to opt out. Existing manual copies and known skin providers are detected by filename. Remove a manual copy to use automatic updates.
+With the TNLauncher account plugin, starting a compatible Java instance installs [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) as `mods/tnlauncher-skins.jar`. This filename is retained for compatibility with 1.1.0. See the [loader matrix](https://github.com/TNLauncher/Cosmetics#compatibility) for the supported Minecraft releases. Disable this file in the instance's Mods tab to opt out. Existing manual copies and known skin providers are detected by filename. Remove a manual copy to use automatic updates.
 
 Each viewer needs the mod. It looks up multiplayer profile names with the active provider and prefers signed TNLauncher skins. A matching name is no proof of identity. On a missing skin or failed lookup, the server skin remains visible.
 

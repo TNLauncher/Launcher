@@ -1,4 +1,4 @@
-//! Signed TNLauncher Skins catalog. Only the reserved jar is managed. Other mods belong to the player.
+//! Signed TNLauncher Cosmetics catalog. Only the reserved jar is managed. Other mods belong to the player.
 use super::content::jar_files;
 use crate::error::{AppError, Result};
 use crate::minecraft::{http, loader::cmp_version};
@@ -14,10 +14,13 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-const RELEASES: &str = "https://github.com/TNLauncher/Skins/releases";
+const RELEASES: &str = "https://github.com/TNLauncher/Cosmetics/releases";
 const PUBLIC_KEY: &str = "2rrlK5sl/NESGbBKqarA+J/QGITkELQ/UqvT4xKVQmQ=";
+// Keep the managed filename and cache across upgrades from TNLauncher 1.1.0.
 const FILE: &str = "tnlauncher-skins.jar";
-const DEFAULT: &[u8] = include_bytes!("skins-default.json");
+// Launcher 1.1.0 could install the 26.4 fallback without caching its catalog.
+const LEGACY_SHA256: &str = "0ac6c7e044a411f9d844afe2550d6842c471e737211dbea29d64c1f303531471";
+const DEFAULT: &[u8] = include_bytes!("cosmetics-default.json");
 
 #[derive(Deserialize, Serialize)]
 struct SignedCatalog {
@@ -62,7 +65,8 @@ impl SignedCatalog {
 impl Variant {
     fn url(&self, version: &str) -> String {
         let suffix = if self.flavor.is_empty() { String::new() } else { format!("-{}", self.flavor) };
-        format!("{RELEASES}/download/v{version}/tnskins-{version}%2B{}{suffix}.jar", self.game)
+        let prefix = if version == "1.2.0" { "tnskins" } else { "tncosmetics" };
+        format!("{RELEASES}/download/v{version}/{prefix}-{version}%2B{}{suffix}.jar", self.game)
     }
 }
 
@@ -85,7 +89,7 @@ async fn latest(client: &reqwest::Client, cache: &Path, previous: &Catalog) -> O
         return None;
     }
     let bytes = client
-        .get(format!("{RELEASES}/latest/download/skins.json"))
+        .get(format!("{RELEASES}/latest/download/cosmetics.json"))
         .timeout(Duration::from_secs(4))
         .send()
         .await
@@ -103,9 +107,18 @@ async fn latest(client: &reqwest::Client, cache: &Path, previous: &Catalog) -> O
 fn conflict(mods: &Path) -> bool {
     jar_files(mods, false).iter().any(|(file, _)| {
         let name = file.to_ascii_lowercase();
-        ["tnskins", "customskinloader", "offlineskins", "skinrestorer", "hdskins", "fabrictailor", "tlskincape"]
-            .iter()
-            .any(|id| name.starts_with(id))
+        [
+            "tncosmetics",
+            "tnskins",
+            "customskinloader",
+            "offlineskins",
+            "skinrestorer",
+            "hdskins",
+            "fabrictailor",
+            "tlskincape",
+        ]
+        .iter()
+        .any(|id| name.starts_with(id))
     })
 }
 
@@ -130,7 +143,7 @@ pub(super) async fn prepare(state: &AppState, inst: &Instance, provider: &str) -
         Some(c) => c,
         None => serde_json::from_slice::<SignedCatalog>(DEFAULT)?
             .verify()
-            .ok_or_else(|| AppError::Invalid("Invalid bundled skin catalog".into()))?,
+            .ok_or_else(|| AppError::Invalid("Invalid bundled cosmetics catalog".into()))?,
     };
     let allowed = enabled && !conflict(&mods);
     let update = if allowed { latest(&state.http, &cache, &old).await } else { None };
@@ -140,7 +153,7 @@ pub(super) async fn prepare(state: &AppState, inst: &Instance, provider: &str) -
         let mut hash = Sha256::new();
         std::io::copy(&mut fs::File::open(&jar)?, &mut hash)?;
         let digest = http::hex(&hash.finalize());
-        if old.variants.iter().chain(&catalog.variants).any(|v| v.sha256 == digest) {
+        if digest == LEGACY_SHA256 || old.variants.iter().chain(&catalog.variants).any(|v| v.sha256 == digest) {
             Some(digest)
         } else {
             // Preserve an unexpected file and never pass it to the game as a verified mod.
@@ -154,7 +167,8 @@ pub(super) async fn prepare(state: &AppState, inst: &Instance, provider: &str) -
     } else {
         None
     };
-    let compatible = old.select(inst).into_iter().chain(variant).any(|v| Some(&v.sha256) == existing.as_ref());
+    let compatible = (existing.as_deref() == Some(LEGACY_SHA256) && inst.version == "26.4")
+        || old.select(inst).into_iter().chain(variant).any(|v| Some(&v.sha256) == existing.as_ref());
     if existing.is_some() && (!compatible || variant.is_none()) {
         // Only remove a previously verified launcher copy when changing accounts, loaders or games.
         fs::remove_file(&jar)?;
@@ -203,19 +217,25 @@ mod tests {
         let mut signed: SignedCatalog = serde_json::from_slice(DEFAULT).unwrap();
         let c = signed.verify().unwrap();
         let mut inst = instance();
-        assert!(c.select(&inst).unwrap().url(&c.version).ends_with("tnskins-1.2.0%2B26.4.jar"));
+        let current = c.select(&inst).unwrap();
+        assert!(current.url(&c.version).ends_with("tncosmetics-1.3.0%2B26.4.jar"));
+        assert!(current.url("1.2.0").ends_with("tnskins-1.2.0%2B26.4.jar"));
         let fabric: Variant =
             serde_json::from_str(r#"{"game":"1.21.1","loaders":{"fabric":"0.16.0"},"flavor":"fabric","sha256":""}"#)
                 .unwrap();
-        assert!(fabric.url("2.0.0").ends_with("tnskins-2.0.0%2B1.21.1-fabric.jar"));
+        assert!(fabric.url("2.0.0").ends_with("tncosmetics-2.0.0%2B1.21.1-fabric.jar"));
         inst.loader_version = "0.20.0".into();
         assert!(c.select(&inst).is_none());
-        for (loader, version) in [(Loader::Forge, "67.0.5"), (Loader::NeoForge, "26.4.0.32-beta")] {
-            inst.loader = loader;
-            inst.loader_version = version.into();
-            assert!(c.select(&inst).is_some());
+        for game in ["26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4"] {
+            inst.version = game.into();
+            let build = c.variants.iter().find(|v| v.game == game).unwrap();
+            for loader in [Loader::Fabric, Loader::Forge, Loader::NeoForge] {
+                inst.loader_version = build.loaders[&loader].clone();
+                inst.loader = loader;
+                assert_eq!(c.select(&inst).unwrap().sha256, build.sha256);
+            }
         }
-        inst.version = "26.3".into();
+        inst.version = "1.21.1".into();
         assert!(c.select(&inst).is_none());
         signed.data = STANDARD.encode(br#"{"version":"9.9.9","variants":[]}"#);
         assert!(signed.verify().is_none());
@@ -230,7 +250,12 @@ mod tests {
         for provider in ["microsoft", "offline", "elyby"] {
             assert_eq!(prepare(&state, &inst, provider).await.unwrap(), "not applicable");
         }
-        for file in ["tnlauncher-skins.jar.disabled", "CustomSkinLoader_Universal.jar", "tnskins-manual.jar"] {
+        for file in [
+            "tnlauncher-skins.jar.disabled",
+            "CustomSkinLoader_Universal.jar",
+            "tnskins-manual.jar",
+            "tncosmetics-manual.jar",
+        ] {
             fs::write(mods.join(file), "manual").unwrap();
             prepare(&state, &inst, "tnaccount").await.unwrap();
             assert!(!mods.join(FILE).exists());
@@ -249,6 +274,8 @@ mod tests {
         let state = fixture("live");
         let mut inst = instance();
         let jar = state.paths.mods_dir(&inst.id).unwrap().join(FILE);
+        let legacy = format!("{RELEASES}/download/v1.2.0/tnskins-1.2.0%2B26.4.jar");
+        http::download_verified(&state.http, &legacy, &jar, LEGACY_SHA256).await.unwrap();
         let status = prepare(&state, &inst, "tnaccount").await.unwrap();
         assert!(status.starts_with("active v"), "{status}");
         let cache = state.paths.root.join("cache/skin-mods/fixture.json");
