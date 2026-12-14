@@ -1,13 +1,13 @@
 // Tokens declare the layer order (base, kit); feature modules stay unlayered and win.
-import "./styles/tokens.css";
-import "./styles/base.css";
+import "./app/styles/tokens.css";
+import "./app/styles/base.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./lib/sheen";
-import { App } from "./App";
-import { BackendError } from "./api/ipc";
-import { toast } from "./components/ui/Toast";
-import { errorMessage } from "./lib/format";
+import "./app/sheen";
+import { App } from "./app/App";
+import { BackendError } from "./shared/api/ipc";
+import { toast } from "@/shared/ui";
+import { errorMessage } from "./shared/lib/format";
 
 // Last line of defence for async failures nobody caught (fire-and-forget calls, event listeners): say so instead of failing silently.
 const report = (e: unknown) => {

@@ -1,0 +1,3 @@
+.icon { width: 48px; height: 48px; flex-shrink: 0; display: grid; place-items: center; border-radius: 8px; overflow: hidden; background: rgb(255 255 255 / 0.05); color: var(--muted); }
+/* World icons are 64px pixel art. */
+.icon img { width: 100%; height: 100%; image-rendering: pixelated; }

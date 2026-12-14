@@ -95,10 +95,8 @@
   const result = document.querySelector("#result");
   try {
     await import("/src/main.tsx");
-    const { useLauncher } = await import("/src/store/LauncherContext.tsx");
-    const { useUi } = await import("/src/store/UiContext.tsx");
-    const { openInstanceTab } = await import("/src/store/instanceTab.ts");
-    const { gameLogs } = await import("/src/store/gameLogs.ts");
+    const { useLauncher, gameLogs } = await import("/src/entities/launcher/index.ts");
+    const { useUi, openInstanceTab } = await import("/src/shared/routes/index.ts");
     useUi.getState().navigate("instances");
     const name = await wait(() => button(instance.name));
     await wait(() => document.hasFocus());

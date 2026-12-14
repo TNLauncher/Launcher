@@ -1,0 +1,10 @@
+.avatar {
+  position: relative; display: inline-grid; place-items: center; flex-shrink: 0;
+  border-radius: 6px; background: var(--card-hover); box-shadow: 0 0 0 1px var(--border);
+  font-weight: 600; color: var(--fg); overflow: visible;
+}
+.avatar > span {
+  position: absolute; inset: 0; border-radius: inherit; background-repeat: no-repeat;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+}
+.hat { transform: scale(1.125); }

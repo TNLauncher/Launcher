@@ -1,5 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <title>TNLauncher performance and state regressions</title>
 <div id="root"></div>
 <output id="result">Running</output>
@@ -33,9 +34,11 @@
     switch (command) {
       case "get_state":
         if (!profileOnly && count(command) === 1) return Promise.reject({ kind: "network", message: "Initial read failed" });
-        return { settings: { ramMb: 4096, layout: null }, account, instances, modCounts: {}, running: [], dataDir: "/tmp" };
+        return { settings: { ramMb: 4096, layout: { sidebar: { hidden: ["plugin:local:library"] } } },
+          account, instances, modCounts: {}, running: [], dataDir: "/tmp" };
       case "list_plugins": return [{
-        id: source.id, name: source.name, enabled: true, source, permissions: {}, instanceTabs: [], pages: [], widgets: [],
+        id: source.id, name: source.name, enabled: true, source, permissions: {}, instanceTabs: [], widgets: [],
+        pages: [{ id: "library", title: "Test library", icon: "book", entry: "library.html" }],
       }];
       case "list_content": return args.kind === "mod" ? files : [];
       case "identify_content": return identified;
@@ -44,6 +47,7 @@
       case "source_versions":
         return deferVersions ? new Promise((resolve) => versionRequests.set(args.project, resolve)) : [];
       case "fetch_json": return { entries: [], versions: [] };
+      case "import_modpack_file": return instances[1];
       case "launch":
         return new Promise((_, reject) => {
           cancelLaunch = () => reject({ kind: "cancelled", message: "Cancelled" });
@@ -52,7 +56,7 @@
     }
   }, { shouldMockEvents: true });
   mockWindows("main");
-  window.__TAURI_INTERNALS__.convertFileSrc = (path) => path;
+  window.__TAURI_INTERNALS__.convertFileSrc = (path, protocol) => protocol === "plugin" ? "about:blank#" : path;
 
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const wait = async (find) => {
@@ -68,8 +72,8 @@
 
   try {
     await import("/src/main.tsx");
-    const { useLauncher } = await import("/src/store/LauncherContext.tsx");
-    const { useUi } = await import("/src/store/UiContext.tsx");
+    const { useLauncher } = await import("/src/entities/launcher/index.ts");
+    const { useUi } = await import("/src/shared/routes/index.ts");
     if (!profileOnly) (await wait(() => button("Try again"))).click();
     await wait(() => useLauncher.getState().snapshot);
     assert(count("get_state") === (profileOnly ? 1 : 2), "Initialization must make one request per attempt");
@@ -100,7 +104,7 @@
     for (const [id, resolve] of versionRequests) if (id !== "0") resolve([]);
 
     if (!profileOnly) {
-      const { matchInstalledVersion } = await import("/src/features/content/useContent.ts");
+      const { matchInstalledVersion } = await import("/src/entities/content/index.ts");
       const build = (number) => ({ number, files: [{ filename: "same.jar" }] });
       assert(matchInstalledVersion("same.jar.disabled", "1", [build("2"), build("1")]).number === "1",
         "Hash-identified builds with a shared filename must remain distinguishable");
@@ -133,7 +137,7 @@
       await wait(() => !useUi.getState().route.instance && Math.abs(scroller.scrollTop - scroll) <= 1);
       assert(filter.value === "Instance", "Back must restore the list filter from its history entry");
 
-      const { supportsWorldLaunch } = await import("/src/features/worlds/worldActions.ts");
+      const { supportsWorldLaunch } = await import("/src/features/world-actions/index.ts");
       for (const [version, supported] of [["1.19.4", false], ["1.20", true], ["23w13a", false], ["23w14a", true]]) {
         assert(supportsWorldLaunch({ version }) === supported, `Unexpected quick play support for ${version}`);
       }
@@ -152,6 +156,23 @@
       cancelLaunch();
       await Promise.all([first, second]);
       assert(useLauncher.getState().busyId === null, "Cancel must clear the launch reservation");
+
+      const { startFileImport, imports } = await import("/src/features/import-modpack/index.ts");
+      await Promise.all([startFileImport("fixture.zip"), startFileImport("fixture.zip")]);
+      assert(count("import_modpack_file") === 1 && !imports.has("fixture.zip") && useLauncher.getState().selectedId === instances[1].id,
+        "Concurrent imports of one archive must install once, clear progress and select the result");
+
+      const { navigate } = useUi.getState();
+      navigate("settings");
+      navigate("plugin:local:library");
+      await wait(() => document.querySelector('main iframe[title="Test library"]'));
+      assert(!document.querySelector("aside nav").textContent.includes("Test library") &&
+        document.querySelector('[aria-label="Breadcrumb"] [aria-current]')?.textContent === "Test library",
+        "A hidden plugin page must retain its title when another navigation is pending");
+      history.back();
+      await wait(() => document.querySelector('main[data-view="settings"] input[aria-label="RAM in gigabytes"]'));
+      history.forward();
+      await wait(() => document.querySelector('main iframe[title="Test library"]'));
     }
     result.value = "PASS";
   } catch (error) {

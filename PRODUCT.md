@@ -29,8 +29,8 @@ Desktop window, dark UI, used repeatedly for short sessions. Instances, accounts
 - UI copy is English.
 
 ## Evidence on Hand
-- `src/assets/hero.jpg`, `logo.svg`, `mark.svg`.
-- Mojang patch notes feed (`src/api/mojang.ts`).
+- `src/shared/assets/hero.jpg`, `logo.svg`, `mark.svg`.
+- Mojang patch notes feed (`src/shared/api/mojang.ts`).
 - No user counts, testimonials, or benchmarks; do not invent any.
 
 ## Product Principles

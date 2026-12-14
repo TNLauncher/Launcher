@@ -1,0 +1,39 @@
+/* Settings */
+/* View only has min-height, so stretch via flex to pin the footer to the window bottom */
+.view { display: flex; flex-direction: column; }
+/* The form column (--form-x). vw, not %: the sticky footer reuses --pad to bleed back out. */
+.settings { --pad: max(var(--page-gutter), (100vw - var(--sidebar-w) - var(--form-max)) / 2); flex: 1; padding: var(--page-top) var(--pad) 0; display: flex; flex-direction: column; gap: var(--space-region); background: var(--view); }
+.settings h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 300; letter-spacing: -0.02em; }
+.settings-foot {
+  position: sticky; bottom: 0; margin: auto calc(-1 * var(--pad)) 0; padding: var(--space-content) var(--pad);
+  background: rgb(28 28 30 / 0.98); /* no backdrop blur: it would be recomputed on every scroll frame */
+  border-top: 1px solid var(--card-border); box-shadow: var(--highlight);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.settings-foot > div { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: var(--space-sibling); color: var(--muted); }
+.settings-foot :global(.icon) { font-size: 16px; color: var(--green); }
+/* Only once the status has moved off its resting text: opening Settings shows it settled. */
+.save-changed :global(.icon) { animation: save-pop 420ms var(--ease); }
+.save-changed span { animation: save-text 260ms var(--ease); }
+.saving :global(.icon) { color: var(--muted); animation: spin 1s linear infinite; }
+.settings-foot > .save-failed { color: var(--critical); }
+.save-failed :global(.icon) { color: var(--critical); }
+@keyframes save-pop { 0% { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.2); } }
+@keyframes save-text { from { opacity: 0; transform: translateX(-4px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Sidebar sections: one row each, dragged by the whole row. */
+.nav-editor { display: flex; flex-direction: column; gap: var(--space-sibling); padding: var(--space-group) 0; border-bottom: 1px solid var(--card-border); }
+.nav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-unit); }
+.nav-item {
+  display: flex; align-items: center; gap: var(--space-content); padding: var(--pad-list) var(--pad-item); border-radius: var(--r-sm);
+  cursor: grab; transition: background var(--soft) var(--butter), box-shadow var(--soft) var(--butter);
+}
+.nav-item:hover { background: var(--card); }
+.nav-item :global(.icon) { color: var(--muted); }
+.nav-item .grip { font-size: 18px; color: var(--subtle); }
+.nav-item[data-dragging] { opacity: 0.4; }
+.nav-item[data-over] { box-shadow: inset 0 0 0 2px var(--accent); }
+
+@media (max-width: 760px) {
+  .settings-foot { gap: var(--space-sibling); flex-wrap: wrap; }
+}
