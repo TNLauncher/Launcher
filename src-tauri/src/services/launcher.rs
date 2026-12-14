@@ -130,7 +130,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
 
     progress(Stage::Resolving, 0, 0);
     // Before the downloads, so an expired sign-in fails fast.
-    let (session, provider) = super::account::session(&state).await?;
+    let (mut session, provider) = super::account::session(&state).await?;
     let mut cosmetics_status = None;
     if let Some(w) = world {
         crate::paths::safe_file(w)?;
@@ -147,7 +147,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
             if world.is_some() && !command::supports_quick_play(&v) {
                 return Err(AppError::Unsupported("Opening a world from the launcher needs Minecraft 1.20 or newer".into()));
             }
-            cosmetics_status = Some(super::cosmetics::prepare(&state, &inst, &provider).await?);
+            cosmetics_status = Some(super::cosmetics::prepare(&state, &inst, &provider, &mut session.jvm_args).await?);
             let cmd = command::build(
                 &v,
                 &command::LaunchOptions {

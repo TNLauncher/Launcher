@@ -27,11 +27,12 @@ Profiles also supports account providers installed as plugins. Only use trusted 
 
 ### TNLauncher Cosmetics
 
-With the TNLauncher account plugin, starting a compatible Java instance installs [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) as `mods/tnlauncher-skins.jar`. This filename is retained for compatibility with 1.1.0. See the [loader matrix](https://github.com/TNLauncher/Cosmetics#compatibility) for the supported Minecraft releases. Disable this file in the instance's Mods tab to opt out. Existing manual copies and known skin providers are detected by filename. Remove a manual copy to use automatic updates.
+With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
-Each viewer needs the mod. It looks up multiplayer profile names with the active provider and prefers signed TNLauncher skins. A matching name is no proof of identity. On a missing skin or failed lookup, the server skin remains visible.
+- **Minecraft 1.12.2 through 1.21.11** uses a shared Java agent for the [47 listed releases](https://github.com/TNLauncher/Cosmetics/blob/main/legacy/clients.json), including Vanilla. Launch with the instance JVM argument `-Dtncosmetics.disabled=true` to disable these skin hooks.
+- **Minecraft 26.x** uses a mod on [compatible Fabric, Forge and NeoForge builds](https://github.com/TNLauncher/Cosmetics#compatibility). Disable `mods/tnlauncher-skins.jar` in the Mods tab to opt out. The filename is retained for compatibility with 1.1.0.
 
-The launcher verifies the signed compatibility catalog and JAR SHA-256. It checks for catalog updates at launch once per hour per instance and keeps the last compatible copy if a download fails. Switching to another account provider or an incompatible game removes the verified launcher copy. See `launcher.log` for the status.
+The launcher verifies the catalog signature and JAR SHA-256. It checks for catalog updates once per hour per instance. The legacy agent stays in the launcher cache and is attached only for listed versions. Switching accounts or versions retires incompatible managed mods. Existing manual copies and known skin providers are detected by filename. See `launcher.log` for the status.
 
 
 ---
