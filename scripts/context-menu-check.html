@@ -20,6 +20,7 @@
   let clipboard = "";
   let renamed = "";
   let running = [];
+  let stops = 0;
   let cancelLaunch;
   const failedLaunches = [];
   const reads = new Map();
@@ -54,6 +55,7 @@
           };
         });
       case "cancel_launch": cancelLaunch(); return;
+      case "stop_game": stops++; return;
       case "list_worlds": return [{ folder: "Test world", played: 0, icon: false }];
       case "read_game_log":
         reads.set(args.id, (reads.get(args.id) ?? 0) + 1);
@@ -121,7 +123,7 @@
     assert(list.getAttribute("aria-label") === "Test instance actions", "Right-click should target the instance");
     const bounds = list.getBoundingClientRect();
     assert(bounds.right <= innerWidth && bounds.bottom <= innerHeight, "Menu should fit at the bottom right corner");
-    assert(item("Launch") && item("Delete…"), "Instance should expose gameplay and management");
+    assert(item("Play") && item("Delete…"), "Instance should expose gameplay and management");
     key("Escape");
     await wait(() => !menu());
 
@@ -133,14 +135,26 @@
     assert(document.activeElement === name, "Escape should return focus to the keyboard trigger");
 
     rightClick(name);
-    (await wait(() => item("Launch"))).click();
+    (await wait(() => item("Play"))).click();
     await wait(() => cancelLaunch && useLauncher.getState().busyId === instance.id);
     await useLauncher.getState().refresh();
     rightClick(name);
     const cancel = await wait(() => item("Cancel launch"));
-    assert(!item("Stop game"), "A backend reservation must not hide the cancel action");
+    assert(!item("Force quit…"), "A backend reservation must not hide the cancel action");
     cancel.click();
     await wait(() => !useLauncher.getState().busyId && !useLauncher.getState().snapshot.running.length);
+
+    running = [instance.id];
+    await useLauncher.getState().refresh();
+    rightClick(name);
+    (await wait(() => item("Force quit…"))).click();
+    const quit = await wait(() => document.querySelector("dialog[open]"));
+    assert(quit.textContent.includes(instance.name) && !stops, "Force quit must confirm the target first");
+    quit.querySelector('button[type="button"]').click();
+    await wait(() => !quit.open);
+    assert(!stops, "Cancel must leave the game running");
+    running = [];
+    await useLauncher.getState().refresh();
 
     rightClick(name);
     (await wait(() => item("Rename"))).click();

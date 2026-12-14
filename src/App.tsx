@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Loading } from "@/components/ui/Skeleton";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { Toaster } from "@/components/ui/Toast";
+import { ForceQuitDialog } from "@/features/home/LaunchDock";
 import { ManualDownloadsDialog } from "@/features/modpacks/ManualDownloadsDialog";
 import { reloadContent } from "@/features/content/contentQueries";
 import { PluginHost } from "@/plugins/PluginHost";
@@ -80,6 +81,7 @@ function Shell() {
       <PluginHost />
       <ContextMenu route={key} />
       <Toaster />
+      <ForceQuitDialog />
       <NewInstanceModal />
       <ManualDownloadsDialog />
     </>

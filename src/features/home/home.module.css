@@ -166,9 +166,8 @@ button.player-name:hover { background: var(--card); }
   font-size: 12px; line-height: 16px; color: var(--fg);
 }
 
-.play { flex-shrink: 0; width: 200px; height: 48px; font-size: 14px; position: relative; overflow: hidden; isolation: isolate; }
+.play { flex-shrink: 0; min-width: 200px; height: 48px; font-size: 14px; }
 .swap { animation: play-swap var(--slow) var(--butter) backwards; }
-/* Each state (play → preparing → stop) arrives as a new button, so the change is felt, not just read. */
 @keyframes play-swap { from { opacity: 0; transform: scale(0.92); } }
 .play-ready { transition: background var(--quick) var(--butter), box-shadow var(--soft) var(--butter), transform var(--soft) var(--butter); }
 .play-ready :global(.icon) { transition: transform var(--soft) var(--butter); }
@@ -182,7 +181,8 @@ button.player-name:hover { background: var(--card); }
 }
 @keyframes live { to { box-shadow: 0 0 0 8px rgb(48 209 88 / 0); } }
 @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
-.play.play-busy, .play.play-busy:hover { background: rgb(0 113 227 / 0.28); }
+.play-busy { position: relative; overflow: hidden; isolation: isolate; }
+.play-busy, .play-busy:hover { background: rgb(0 113 227 / 0.28); }
 .play-busy::before {
   content: ""; position: absolute; inset: 0; z-index: -1; background: var(--accent-fill);
   transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--slow) var(--butter);

@@ -3,6 +3,7 @@ import { launcher } from "@/api/launcher";
 import { Button, Chip, ConfirmDialog, Dialog, Dot, Icon, IconButton, Input, Menu, Meta, type MenuItem, toast } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { errorMessage, lastPlayed, loaderIcon, loaderLabel, playTime, plural } from "@/lib/format";
+import { PlayButton } from "@/features/home/LaunchProgressDialog";
 import { useLauncher } from "@/store/LauncherContext";
 import { openInstanceTab } from "@/store/instanceTab";
 import type { Instance } from "@/types";
@@ -27,9 +28,7 @@ async function toIcon(file: File): Promise<string> {
 export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOpen }: { instance: Instance; groups: string[]; onOpen(id: string): void }) {
   const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
   const starting = useLauncher((st) => st.busyId === i.id);
-  const busy = useLauncher((st) => st.busyId !== null);
   const modCount = useLauncher((st) => st.snapshot?.modCounts[i.id] ?? 0);
-  const launch = useLauncher((st) => st.launch);
   const refresh = useLauncher((st) => st.refresh);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -117,9 +116,7 @@ export const InstanceRow = memo(function InstanceRow({ instance: i, groups, onOp
       </div>
 
       <div className={s.rowActions}>
-        <Button icon="play_arrow" loading={starting} disabled={running || busy} onClick={() => launch(i.id)}>
-          {running ? "Running" : starting ? "Starting" : "Launch"}
-        </Button>
+        <PlayButton inst={i} />
         {running && <IconButton icon="article" label="Logs" onClick={() => openInstanceTab(i.id, "logs")} />}
         <Menu
           label={`${i.name} actions`}

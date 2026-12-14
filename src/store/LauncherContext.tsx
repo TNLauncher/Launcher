@@ -26,6 +26,7 @@ export interface LauncherState {
   selectedId: string;
   /** Id of the instance installing/starting; its progress is in `useProgress()`. */
   busyId: string | null;
+  quitId: string | null;
   progress: Progress | null;
   error: LaunchError | null;
   select(id: string): void;
@@ -73,6 +74,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   initError: null,
   selectedId: readSelected(),
   busyId: null,
+  quitId: null,
   progress: null,
   error: null,
 
@@ -219,6 +221,7 @@ export function useLauncherInit() {
       gameLogs.listen(() => active),
       launcher.onGameExit(({ id, code }) => {
         if (!active) return;
+        if (useLauncher.getState().quitId === id) useLauncher.setState({ quitId: null });
         broadcast("game-exited", { instanceId: id, code });
         if (!gameLogs.exited(id) && code) {
           useLauncher.setState({ error: { id, message: `Game crashed with exit code ${code}. Its log is in Console.` } });

@@ -1,5 +1,5 @@
-import { useId, useState, type CSSProperties } from "react";
-import { Button, Icon, IconButton, Select } from "@/components/ui";
+import { useId } from "react";
+import { Button, ConfirmDialog, Icon, IconButton, Select, toast } from "@/components/ui";
 import { useChanged } from "@/hooks/useChanged";
 import { cx } from "@/lib/cx";
 import { errorMessage, lastPlayed, loaderIcon, loaderName, STAGE_LABEL } from "@/lib/format";
@@ -8,7 +8,7 @@ import { useLauncher, useProgress, useRecentInstances, useSelectedInstance } fro
 import { usePluginTabs } from "@/hooks/useSource";
 import { openInstanceTab } from "@/store/instanceTab";
 import { useUi } from "@/store/UiContext";
-import { LaunchProgressDialog } from "./LaunchProgressDialog";
+import { PlayButton } from "./LaunchProgressDialog";
 import { instanceContext } from "@/features/instances/instanceActions";
 import s from "./home.module.css";
 
@@ -57,19 +57,11 @@ function DockAction() {
   const progress = useProgress();
   const openNewInstance = useUi((st) => st.openNewInstance);
   const stopping = useGameStopping(inst?.id);
-  const [stopFailure, setStopFailure] = useState<{ id: string; message: string } | null>(null);
-  const [details, setDetails] = useState(false);
+  const signedIn = useLauncher((st) => !!st.snapshot?.account);
   const statusId = useId();
   const crashTabs = usePluginTabs("crash");
   const preparing = !!inst && busyId === inst.id;
-  // A finished or cancelled launch closes its dialog; the next one starts closed.
-  if (!preparing && details) setDetails(false);
-  const pct = progress?.overall ?? 0;
-  const known = pct > 0;
-
-  const stopError = stopFailure?.id === inst?.id ? stopFailure?.message : undefined;
   const launchError = error?.id === inst?.id ? error : null;
-  const failure = stopError ?? launchError?.message;
   let status = "";
   if (!inst) status = loaded ? "No instances yet" : "";
   else if (running) status = "In game";
@@ -77,67 +69,61 @@ function DockAction() {
   else if (busyId) status = `Starting ${busyName ?? "another instance"}…`;
   else status = lastPlayed(inst.lastPlayed);
 
-  function stop() {
-    if (!inst) return;
-    setStopFailure(null);
-    gameLogs.stop(inst.id).catch((e) => setStopFailure({ id: inst.id, message: errorMessage(e) }));
-  }
-
-  function dismiss() {
-    setStopFailure(null);
-    if (!stopError) clearError();
-  }
-
   const state = loaded && !hasInstances ? "create" : running ? "stop" : preparing ? "busy" : "play";
-  // Each state arrives as a new button, but only after a real change: opening Home shows it settled.
   const swap = useChanged(state) && s.swap;
 
   let action;
   if (loaded && !hasInstances) {
     action = <Button key="create" variant="primary" size="lg" icon="add" className={cx(s.play, swap)} onClick={openNewInstance}>Create instance</Button>;
-  } else if (running) {
+  } else if (running && inst) {
     action = (
-      <Button key="stop" variant="danger" size="lg" icon="stop" className={cx(s.play, swap)} disabled={stopping} onClick={stop}>
-        {stopping ? "Stopping" : "Stop"}
+      <Button key="stop" variant="danger" size="lg" icon="stop" className={cx(s.play, swap)} disabled={stopping} aria-haspopup="dialog" onClick={() => useLauncher.setState({ quitId: inst.id })}>
+        {stopping ? "Stopping" : "Force quit…"}
       </Button>
     );
-  } else if (preparing) {
-    action = (
-      <Button key="busy" variant="primary" size="lg" className={cx(s.play, swap, s.playBusy, !known && s.playSweep)} aria-busy="true"
-        aria-haspopup="dialog" style={{ "--p": pct } as CSSProperties} onClick={() => setDetails(true)}>
-        {progress ? STAGE_LABEL[progress.stage] : "Starting"}
-        {known && <span className={cx(s.playPct, "mono")}>{Math.floor(pct * 100)}%</span>}
-      </Button>
-    );
+  } else if (inst) {
+    action = <PlayButton inst={inst} primary className={cx(s.play, swap, !busyId && s.playReady)} statusId={statusId} />;
   } else {
-    action = (
-      <Button key="play" variant={busyId ? "default" : "primary"} size="lg" icon="play_arrow" className={cx(s.play, swap, !busyId && s.playReady)}
-        disabled={!inst || !!busyId} aria-describedby={statusId} onClick={() => inst && launch(inst.id)}>
-        Play
-      </Button>
-    );
+    action = <Button variant="primary" size="lg" icon="play_arrow" className={s.play} disabled>Play</Button>;
   }
 
   return (
     <div className={s.dockRight}>
-      {failure ? (
+      {launchError && inst ? (
         <div className={s.failure} role="alert">
           <Icon name="error" className={s.failureIcon} />
-          <span id={statusId} className={cx(s.failureText, "selectable")}>{failure}</span>
-          {!stopError && launchError && <Button size="sm" onClick={() => launch(launchError.id, launchError.world)}>Retry</Button>}
-          {!stopError && inst && crashTabs.map((t) => (
+          <span id={statusId} className={cx(s.failureText, "selectable")}>{inst.name} · {launchError.message}</span>
+          <Button size="sm" icon="article" onClick={() => openInstanceTab(inst.id, "logs")}>Open logs</Button>
+          <Button size="sm" disabled={!!busyId || running} onClick={() => launch(launchError.id, launchError.world)}>{signedIn ? "Retry" : "Sign in to play"}</Button>
+          {crashTabs.map((t) => (
             <Button key={t.key} size="sm" icon={t.icon} onClick={() => openInstanceTab(inst.id, t.key)}>
               {t.title}
             </Button>
           ))}
-          {inst && <IconButton icon="article" label="Open logs" onClick={() => openInstanceTab(inst.id, "logs")} />}
-          <IconButton icon="close" label="Dismiss" onClick={dismiss} />
+          <IconButton icon="close" label="Dismiss" onClick={clearError} />
         </div>
       ) : (
         <span id={statusId} className={cx(s.status, preparing && s.statusSr, running && s.live)} role="status" title={status}>{status}</span>
       )}
       {action}
-      {inst && progress && <LaunchProgressDialog open={preparing && details} onClose={() => setDetails(false)} inst={inst} progress={progress} />}
     </div>
+  );
+}
+
+export function ForceQuitDialog() {
+  const inst = useLauncher((st) => st.quitId && st.quitId !== st.busyId && st.isRunning(st.quitId)
+    ? st.snapshot?.instances.find((i) => i.id === st.quitId) : null);
+  if (!inst) return null;
+  const close = () => useLauncher.setState({ quitId: null });
+  return (
+    <ConfirmDialog open danger title={`Force quit “${inst.name}”?`} confirmLabel="Force quit" onCancel={close}
+      onConfirm={() => {
+        const state = useLauncher.getState();
+        close();
+        if (state.quitId !== inst.id || state.busyId === inst.id || !state.isRunning(inst.id)) return;
+        gameLogs.stop(inst.id).catch((e) => toast(errorMessage(e), "critical"));
+      }}>
+      Unsaved progress may be lost. To save your world, quit from the game menu instead.
+    </ConfirmDialog>
   );
 }

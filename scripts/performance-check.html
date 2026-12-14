@@ -147,6 +147,8 @@
       const second = useLauncher.getState().launch(instances[1].id);
       await wait(() => cancelLaunch);
       assert(count("launch") === 1 && useLauncher.getState().busyId === instances[0].id, "Rapid launches must retain the first operation");
+      (await wait(() => document.querySelector('button[title="View launch details"]'))).click();
+      await wait(() => document.querySelector("dialog[open]")?.textContent.includes("Cancel launch"));
       cancelLaunch();
       await Promise.all([first, second]);
       assert(useLauncher.getState().busyId === null, "Cancel must clear the launch reservation");

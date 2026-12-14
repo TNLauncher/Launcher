@@ -9,6 +9,7 @@ import { useInstanceBulkUpdate } from "@/features/content/useContent";
 import { lastPlayed, loaderIcon, loaderLabel, playTime } from "@/lib/format";
 import { usePluginTabs, useSourceEnabled } from "@/hooks/useSource";
 import { openInstanceTab } from "@/store/instanceTab";
+import { PlayButton } from "@/features/home/LaunchProgressDialog";
 import { useLauncher } from "@/store/LauncherContext";
 import { useRestoreDetailScroll, useUi } from "@/store/UiContext";
 import { useBackLabel } from "@/components/layout/Sidebar";
@@ -24,8 +25,6 @@ export function InstancePage({ instance: i, onBack }: { instance: Instance; onBa
   const error = useLauncher((st) => st.error?.id === i.id ? st.error : null);
   const clearError = useLauncher((st) => st.clearError);
   const running = useLauncher((st) => st.busyId !== i.id && st.isRunning(i.id));
-  const starting = useLauncher((st) => st.busyId === i.id);
-  const busy = useLauncher((st) => st.busyId !== null);
   const contentDetailOpen = useUi((st) => st.route.content?.instanceId === i.id);
   const bulkUpdate = useInstanceBulkUpdate(i);
   const ref = i.pack;
@@ -81,9 +80,7 @@ export function InstancePage({ instance: i, onBack }: { instance: Instance; onBa
                 </Button>
               ))}
               <IconButton icon="folder_open" label="Open instance folder" variant="overlay" onClick={() => launcher.openInstanceDir(i.id)} />
-              <Button variant="primary" size="lg" icon="play_arrow" loading={starting} disabled={running || busy} onClick={() => launch(i.id)}>
-                {running ? "Running" : starting ? "Starting" : "Play"}
-              </Button>
+              <PlayButton inst={i} primary />
             </div>
           </div>
         </div>
