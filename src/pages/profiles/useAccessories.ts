@@ -46,7 +46,7 @@ export function useAccessories(id: string, supports: boolean, rows: WardrobeSlot
   const equipped = items.filter(item => displayed[item.slot]?.id === item.id && models.get(item.id));
   const covered = equipped.some(item => covers(item.slot));
   const accessories = equipped.filter(item => !elytra || previewBack || !covers(item.slot)).map(item =>
-    ({ ...models.get(item.id)!, color: displayed[item.slot]?.color }));
+    ({ ...models.get(item.id)!, slot: item.slot, name: item.name, id: item.id, color: displayed[item.slot]?.color }));
   const itemCount = Object.keys(currentItems).length;
   const incomplete = equipped.length < Object.keys(displayed).length;
   const failedModel = results.some(result => result.isError);

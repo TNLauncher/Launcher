@@ -7,8 +7,8 @@ import { SkinModel, type Pose } from "@/features/skin-preview";
 import { launcher } from "@/shared/api/launcher";
 import { bumpPluginRevision } from "@/shared/api/pluginBridge";
 import { sources, type PluginEntry } from "@/shared/api/sources";
-import type { Account, Outfit } from "@/shared/api/models";
-import { AccessoriesPanel, ItemIcon, scrollStrip, TryButton } from "./AccessoriesPanel";
+import type { AccessorySlot, Account, Outfit } from "@/shared/api/models";
+import { AccessoriesPanel, hiddenBy, ItemActions, ItemIcon, scrollStrip, TryButton } from "./AccessoriesPanel";
 import { outfitForSlot, sameAccessories } from "./accessories";
 import { errorMessage } from "@/shared/lib/format";
 import { useUi } from "@/shared/routes";
@@ -61,16 +61,45 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   const [trial, preview] = useState<string | number>();
   const [comparing, compare] = useState(false);
   const [view, setCamera] = useState<Part | "back" | "feet" | "head" | "torso">("skin");
-  const [zoom, setZoom] = useState(1);
+  const stage = useRef<HTMLElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const [focus, setFocus] = useState<{ id: string; x: number; y: number; zoom: number }>();
+  const [baseZoom, setBaseZoom] = useState(1);
+  const [zooming, showZoom] = useState(false);
+  const zoomTimer = useRef<number>(undefined);
+  const wheel = useRef({ delta: 0, time: 0 });
   const [pose, setPose] = useState<Pose>("idle");
   const [paused, setPaused] = useState(false);
   const [reset, setReset] = useState(0);
   const setView = (next: typeof view) => {
+    setFocus(undefined);
+    showZoom(false);
     setCamera(next);
-    setZoom(next === "feet" || next === "head" ? 1.8 : next === "torso" ? 1.4 : 1);
+    setBaseZoom(next === "feet" || next === "head" ? 1.8 : next === "torso" ? 1.4 : 1);
     setReset(n => n + 1);
   };
-  const adjust = (delta: number) => setZoom(value => Math.min(2, Math.max(0.6, value + delta * 0.2)));
+  function adjust(steps: number) {
+    const move = (value: number) => Math.max(6, Math.min(20, Math.round(value * 10) + steps)) / 10;
+    if (focus) setFocus(prev => prev && { ...prev, zoom: move(prev.zoom) });
+    else setBaseZoom(move);
+    showZoom(true);
+    window.clearTimeout(zoomTimer.current);
+    zoomTimer.current = window.setTimeout(() => showZoom(false), 800);
+  }
+
+  function scroll(e: React.WheelEvent) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const input = wheel.current;
+    if (e.timeStamp - input.time > 200 || input.delta * e.deltaY < 0) input.delta = 0;
+    input.time = e.timeStamp;
+    // A wheel notch is one step, while a touchpad sends many small pixel deltas.
+    const step = 40;
+    input.delta += e.deltaMode ? Math.sign(e.deltaY) * step : Math.max(-step, Math.min(step, e.deltaY));
+    if (Math.abs(input.delta) >= step) {
+      adjust(-Math.sign(input.delta));
+      input.delta %= step;
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<"save" | "delete" | null>(null);
@@ -83,6 +112,7 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
     window.addEventListener("blur", clear);
     window.addEventListener("resize", resize);
     return () => {
+      window.clearTimeout(zoomTimer.current);
       window.removeEventListener("blur", clear);
       window.removeEventListener("resize", resize);
     };
@@ -115,13 +145,14 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   const occupied = slots.filter(n => get(n));
   const saveTarget = selected || freeSlot || writableSlots[0];
   const back = view === "back" || view === "cape" || view === "elytra";
-  const offset = view === "feet" ? -10 : view === "head" ? 10 : view === "torso" ? 2 : 0;
+  const zoom = focus?.zoom ?? baseZoom;
+  const offset = focus ? focus.y : view === "feet" ? -10 : view === "head" ? 10 : view === "torso" ? 2 : 0;
   const wings = (elytra && !catalog.previewBack) || (!covered && !shown.cape && view === "skin");
   const hint = catalog.trial?.replaced.length ? "Replaces " + catalog.trial.replaced.join(", ") :
     catalog.candidate ? "Click to equip" :
     elytra && covered ? "Elytra temporarily hide back accessories." :
     covered && shown.cape ? "Back accessories temporarily hide your cape." :
-    "Drag or use arrows to turn · Double-click to reset";
+    "Drag to turn · Scroll to zoom · Double-click to reset";
   const status = comparing ? "Wearing" : outfit ? "Trying " + outfit.name :
     catalog.candidate ? "Trying " + catalog.candidate.name : !synced || changed ? "Preview" : "Wearing";
 
@@ -131,6 +162,73 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
     setDraft(next);
     setError("");
   }
+
+  const temporary = comparing || trial !== undefined;
+  const inspected = focus && models.get(focus.id) && catalog.panel.items.find(item =>
+    item.id === focus.id && currentItems[item.slot]?.id === item.id);
+  const controls = {
+    disabled: !editable || locked || sourceUnavailable || comparing,
+    remove(slot: AccessorySlot, name: string) {
+      const accessories = { ...currentItems };
+      delete accessories[slot];
+      edit({ ...draft, accessories }, `Removed ${name}.`);
+      if (inspected?.slot === slot) closeFocus();
+    },
+    tint(slot: AccessorySlot, color: string) {
+      const entry = currentItems[slot];
+      if (entry) edit({ ...draft, accessories: { ...currentItems, [slot]: { ...entry, color } } });
+    },
+  };
+
+  function closeFocus() {
+    setFocus(undefined);
+    showZoom(false);
+    returnTo.current?.focus({ preventScroll: true });
+    returnTo.current = null;
+  }
+
+  function pick(id?: string, trigger?: HTMLButtonElement) {
+    if (temporary) return true;
+    if (!id || id === focus?.id) {
+      if (focus) closeFocus();
+      return true;
+    }
+    const scene = stage.current!.querySelector<HTMLElement>('[role="slider"]')!;
+    const faces = scene.querySelectorAll(`[data-accessory="${CSS.escape(id)}"] [data-face]`);
+    if (!faces.length) {
+      setFocus(undefined);
+      return false;
+    }
+    // Measure all parts together, including paired boots and animated wings.
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const face of faces) {
+      const rect = face.getBoundingClientRect();
+      left = Math.min(left, rect.left);
+      top = Math.min(top, rect.top);
+      right = Math.max(right, rect.right);
+      bottom = Math.max(bottom, rect.bottom);
+    }
+    const box = scene.getBoundingClientRect();
+    const transform = new DOMMatrixReadOnly(getComputedStyle(scene.firstElementChild!).transform);
+    const scale = transform.a * px;
+    const x = (transform.e + (box.left + box.right - left - right) / 2) / scale;
+    const y = (transform.f + (box.top + box.bottom - top - bottom) / 2) / scale;
+    const fit = Math.min(stage.current!.clientWidth * 0.82 / (right - left), box.height * 0.8 / (bottom - top));
+    returnTo.current = trigger ?? scene;
+    showZoom(false);
+    setFocus({ id, x, y, zoom: Math.max(6, Math.min(20, Math.floor(transform.a * fit * 10))) / 10 });
+    return true;
+  }
+
+  useEffect(() => {
+    if (!focus) return;
+    if (!inspected) { setFocus(undefined); return; }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) closeFocus();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [focus?.id, inspected]);
 
   async function connect() {
     setBusy(true);
@@ -180,6 +278,7 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
       const next = rows.filter(r => r.slot !== slot);
       if (outfit) next.push({ ...get(slot), ...outfit, slot });
       qc.setQueryData(["wardrobe", account.id], next);
+      setFocus(undefined);
       setUndo(undefined);
       select(remove ? 0 : slot);
       if (!slot) {
@@ -196,48 +295,70 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   }
 
   return <View className={s.view}>
-    <section className={p.stage + " " + s.stage} aria-label="Character preview">
-      <div className={s.identity}><strong>{account.name}</strong>
+    <section ref={stage} className={p.stage + " " + s.stage} aria-label="Character preview" onWheel={scroll}
+      onClick={e => { if (focus && e.target === e.currentTarget) closeFocus(); }}
+      onDoubleClick={e => { if (e.target === e.currentTarget) setView("skin"); }}>
+      {!inspected && <div className={s.identity}><strong>{account.name}</strong>
         <span role="status" title={status}>{sourceUnavailable || catalog.incomplete ? "Partial preview" : status}</span>
-      </div>
+      </div>}
       <div className={s.turntable}>
         <SkinModel camera={reset} skin={body(shown)} px={px} back={back} label="Turn character"
           accessories={catalog.accessories} pose={pose} paused={paused} zoom={zoom} offset={offset}
+          shift={focus?.x} focused={focus?.id} onPick={temporary ? undefined : pick} zooming={zooming}
           onZoom={adjust} onReset={() => setView("skin")}
           cape={!covered && !wings && shown.cape ? url(shown.cape) : null} elytra={wings && shown.elytra ? url(shown.elytra) : null} />
-        {zoom === 1 && <div className={p.floor + " " + s.floor} />}
+        {zoom === 1 && !focus && <div className={p.floor + " " + s.floor} />}
       </div>
       <div className={s.tools}>
+        {zooming && <output className={s.zoom}>{Math.round(zoom * 100)}%</output>}
         <IconButton label="Zoom out" icon="remove" disabled={zoom <= 0.6} onClick={() => adjust(-1)} />
         <IconButton label="Zoom in" icon="add" disabled={zoom >= 2} onClick={() => adjust(1)} />
         <IconButton label="Reset camera" icon="restart_alt" onClick={() => setView("skin")} />
       </div>
       <div className={s.camera}>
-        <div className={s.controls}>
-          <PillGroup label="Preview">
-            {(["skin", "back", "cape", "elytra"] as const).map(k => (k === "skin" || k === "back" || look[k]) &&
-              <Pill key={k} pressed={view === k} onClick={() => setView(k)}>
-                {k === "skin" ? offset ? "Full body" : "Front" : k === "back" ? "Back" : labels[k]}
-              </Pill>)}
-          </PillGroup>
-          <PillGroup label="Pose">
-            {(["idle", "walk", "fly"] as const).map(k => <Pill key={k} pressed={pose === k} onClick={() => {
-              setPose(k); if (k === "fly" && offset) setView("skin");
-            }}>{k === "idle" ? "Idle" : k === "walk" ? "Walk" : "Fly"}</Pill>)}
-            <IconButton label={paused ? "Resume motion" : "Pause motion"} icon={paused ? "play_arrow" : "pause"} onClick={() => setPaused(!paused)} />
-          </PillGroup>
-          <Pill pressed={comparing} icon="compare" title="Hold to see what you’re wearing"
-            disabled={!changed || !synced || active?.unavailable || busy}
-            onPointerDown={e => {
-              if (e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              compare(true);
-            }}
-            onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)}
-            onKeyDown={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); compare(true); } }}
-            onKeyUp={e => { if (e.key === " " || e.key === "Enter") compare(false); }} onBlur={() => compare(false)}>Compare</Pill>
-        </div>
-        <span role="status" title={hint}>{hint}</span>
+        {inspected ? <>
+          <div className={s.focusBar} role="group" aria-label="Focused accessory">
+            <ItemIcon model={models.get(inspected.id)} color={currentItems[inspected.slot]?.color} />
+            <div className={s.description} title={inspected.name}>{inspected.name}
+              <small>{hiddenBy[inspected.slot] ? `Hidden by ${hiddenBy[inspected.slot]} in game` : inspected.slot}</small>
+            </div>
+            <Button size="sm" onClick={() => {
+              setShowItems(true);
+              catalog.panel.setFilter(inspected.slot);
+              closeFocus();
+            }}>Similar</Button>
+            <ItemActions {...controls} disabled={controls.disabled || temporary} slot={inspected.slot} label={inspected.name}
+              color={inspected.colorable ? currentItems[inspected.slot]?.color ?? "#ffffff" : undefined} />
+            <IconButton autoFocus icon="close" label="Exit focus" onClick={closeFocus} />
+          </div>
+          <span role="status">{temporary ? hint : "Esc to exit focus"}</span>
+        </> : <>
+          <div className={s.controls}>
+            <PillGroup label="Preview">
+              {(["skin", "back", "cape", "elytra"] as const).map(k => (k === "skin" || k === "back" || look[k]) &&
+                <Pill key={k} pressed={view === k} onClick={() => setView(k)}>
+                  {k === "skin" ? offset ? "Full body" : "Front" : k === "back" ? "Back" : labels[k]}
+                </Pill>)}
+            </PillGroup>
+            <PillGroup label="Pose">
+              {(["idle", "walk", "fly"] as const).map(k => <Pill key={k} pressed={pose === k} onClick={() => {
+                setPose(k); if (k === "fly" && offset) setView("skin");
+              }}>{k === "idle" ? "Idle" : k === "walk" ? "Walk" : "Fly"}</Pill>)}
+              <IconButton label={paused ? "Resume motion" : "Pause motion"} icon={paused ? "play_arrow" : "pause"} onClick={() => setPaused(!paused)} />
+            </PillGroup>
+            <Pill pressed={comparing} icon="compare" title="Hold to see what you’re wearing"
+              disabled={!changed || !synced || active?.unavailable || busy}
+              onPointerDown={e => {
+                if (e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                compare(true);
+              }}
+              onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)}
+              onKeyDown={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); compare(true); } }}
+              onKeyUp={e => { if (e.key === " " || e.key === "Enter") compare(false); }} onBlur={() => compare(false)}>Compare</Pill>
+          </div>
+          <span role="status" title={hint}>{hint}</span>
+        </>}
       </div>
     </section>
     <section className={p.side} aria-label="Customization">
@@ -259,13 +380,14 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
         {browsing && !catalog.loaded ? <span className={s.hint}>
           {catalog.isFetching ? "Loading accessories…" : "Retry to preview your accessories."}
         </span> : browsing ? <AccessoriesPanel preview={preview} {...catalog.panel} models={models} current={currentItems}
-          disabled={!editable || locked || sourceUnavailable}
-          change={(accessories, message, focus) => {
+          {...controls} focused={focus?.id} pick={pick}
+          change={(accessories, message, slot) => {
             if (!sameAccessories(accessories, currentItems)) edit({ ...draft, accessories }, message);
-            if (!focus) return;
-            const next = covers(focus) || focus === "tail" ? "back" : pose === "fly" ? "skin" :
-              focus === "head" || focus === "face" ? "head" : focus === "feet" ? "feet" :
-              focus === "chest" || focus === "hands" ? "torso" : "skin";
+            if (!slot) return;
+            const next = covers(slot) || slot === "tail" ? "back" : pose === "fly" ? "skin" :
+              slot === "head" || slot === "face" ? "head" : slot === "feet" ? "feet" :
+              slot === "chest" || slot === "hands" ? "torso" : "skin";
+            setFocus(undefined);
             if (next !== view) setView(next);
           }} /> : <>
           <div className={s.group}>

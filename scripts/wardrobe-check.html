@@ -127,9 +127,34 @@
       assert(document.elementFromPoint(rect.x + 5, rect.y + 5)?.closest("button, #outfit-status") === el,
         "Undo and compatibility must be visible without scrolling");
     }
+    const stage = document.querySelector('[aria-label="Character preview"]');
+    const model = stage.querySelector('[role="slider"]');
+    const scroll = deltaY => stage.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY }));
+    scroll(-100);
+    await wait(() => stage.querySelector("output")?.textContent === "110%");
+    scroll(-20);
+    scroll(-20);
+    await wait(() => stage.querySelector("output")?.textContent === "120%");
+    const angle = model.getAttribute("aria-valuenow");
     await click("Edit Pack");
-    await click("Back to equipped items");
+    await wait(() => button("Exit focus"));
+    model.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    assert(model.getAttribute("aria-valuenow") !== angle, "Focus must allow rotation");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await wait(() => document.activeElement === button("Edit Pack"));
+    assert(model.getAttribute("aria-valuenow") === angle && model.firstChild.style.transform.includes("1.2"),
+      "Escape must restore the manual camera");
+    category("All");
+    // Synthetic events have no active pointer for the browser to capture.
+    model.setPointerCapture = () => {};
+    const pointer = type => new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1 });
+    bone("pack").querySelector("[data-face]").dispatchEvent(pointer("pointerdown"));
+    model.dispatchEvent(pointer("pointerup"));
+    delete model.setPointerCapture;
+    await wait(() => button("Exit focus"));
+    assert(button("Pack").dataset.focused && writes.length === 1, "Picking a model face must only focus the item");
+    await click("Similar");
+    assert(!button("Exit focus") && !button("Boots") && button("Pack"), "Similar must open the matching category");
     await click("Edit Pack");
     await click("Remove Pack");
     await wait(() => !bone("pack"));
@@ -142,16 +167,18 @@
     await click("Undo");
     category("All");
     await click("Boots");
+    await click("Edit Boots");
+    await wait(() => button("Exit focus"));
+    await click("Boots");
+    assert(!button("Exit focus") && !bone("boots") && bone("wings") && button("Boots").getAttribute("aria-pressed") === "false",
+      "Clicking an equipped card must remove only that accessory");
+    await click("Undo");
+    await wait(() => bone("boots"));
     await click("Golden");
     await click("Undo");
     assert(button("Boots").getAttribute("aria-pressed") === "true", "Switch must allow draft recovery");
     await click("Golden");
     await click("Boots");
-    await click("Boots");
-    assert(!bone("boots") && bone("wings") && button("Boots").getAttribute("aria-pressed") === "false",
-      "Clicking an equipped card must remove only that accessory");
-    await click("Undo");
-    await wait(() => bone("boots"));
     await click("Golden");
     assert(button("Boots").getAttribute("aria-pressed") === "true", "Repeated selection must preserve draft");
     mode = "write-error";

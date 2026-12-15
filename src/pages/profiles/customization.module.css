@@ -133,7 +133,7 @@
 .strip img { width: 32px; height: 32px; object-fit: contain; }
 .description { flex: 1; }
 .description small, .catalog small { color: var(--muted); font-size: 12px; display: block; }
-.equipped input {
+.equipped input, .focusBar input {
   cursor: pointer; height: 28px; width: 36px; border-radius: var(--r-sm); padding: 2px;
   background: var(--btn); border: 1px solid var(--border);
 }
@@ -197,3 +197,16 @@
 @media (prefers-reduced-motion: reduce) {
   .catalog button:hover:enabled, .catalog button:hover:enabled img { transform: none; }
 }
+
+.zoom {
+  position: absolute; bottom: calc(100% + 3px); inset-inline: 0; text-align: center;
+  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.focusBar {
+  display: flex; align-items: center; gap: var(--space-sibling); padding: var(--space-sibling) var(--space-content);
+  width: min(460px, 100%); background: var(--popover); box-shadow: var(--highlight), var(--shadow-raised);
+  border: 1px solid var(--border); border-radius: var(--r-md); color: var(--fg); text-align: left;
+}
+.focusBar img { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; }
+.focusBar small::first-letter { text-transform: uppercase; }
+.catalog button[data-focused], .strip button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--link); }

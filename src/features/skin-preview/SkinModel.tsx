@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { texture, type Accessory, type Pose } from "./accessory";
 import { cx } from "@/shared/lib/cx";
-import type { Skin } from "@/shared/api/models";
+import type { AccessoryItem, Skin } from "@/shared/api/models";
 import { useSheet } from "@/entities/skin";
 import s from "./skin.module.css";
 
@@ -52,7 +52,7 @@ function Box({ box, uv, px, center: [x, y, z], inflate = 0, textured, seam = 0 }
         const [fw, fh] = [f.size[0] * px, f.size[1] * px];
         return (
           <div
-            key={f.side}
+            key={f.side} data-face={f.side}
             className={cx(s.face, s[f.side], !textured && s.bare)}
             style={{
               width: fw,
@@ -73,6 +73,7 @@ function Box({ box, uv, px, center: [x, y, z], inflate = 0, textured, seam = 0 }
 const REST = { x: -8, y: -28 };
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+type Equipped = Accessory & Pick<AccessoryItem, "id" | "slot" | "name">;
 type Bone = Accessory["bones"][number];
 function Joint({ item, bone, pose, px, still }: { item: Accessory; bone: Bone; pose: Pose; px: number; still: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -104,16 +105,17 @@ function Joint({ item, bone, pose, px, still }: { item: Accessory; bone: Bone; p
   </div>;
 }
 
-function Attachment({ item, bone, pose, px, still }: {
-  item: Accessory; bone: Bone; pose: Pose; px: number; still: boolean;
+function Attachment({ item, bone, pose, px, still, dim, hover }: {
+  dim: boolean; hover: boolean; item: Equipped; bone: Bone; pose: Pose; px: number; still: boolean;
 }) {
   const src = useMemo(() => {
     const sheet = texture(item);
     return sheet instanceof HTMLCanvasElement ? sheet.toDataURL() : sheet.src;
   }, [item.image, item.color]);
-  return <div className={cx(s.joint, s.attachment)} style={{
-    "--skin": `url("${src}")`, "--sheet": `${item.image.width * px}px`,
-  } as CSSProperties}>
+  return <div data-accessory={item.id} data-slot={item.slot}
+    className={cx(s.joint, s.attachment, dim && s.dim, hover && s.hover)} style={{
+      "--skin": `url("${src}")`, "--sheet": `${item.image.width * px}px`,
+    } as CSSProperties}>
     <Joint item={item} bone={bone} pose={pose} px={px} still={still} />
   </div>;
 }
@@ -123,10 +125,11 @@ function Attachment({ item, bone, pose, px, still }: {
  * Home to face front again. Without a skin it is a plain silhouette.
  */
 export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accessories = [], pose = "idle", paused,
-  zoom = 1, offset = 0, camera, onReset, onZoom }: {
+  zoom = 1, offset = 0, shift = 0, camera, onReset, onZoom, focused, onPick, zooming }: {
   skin: Skin | null | undefined; px: number; label: string; onTurn?(): void;
   cape?: string | null; elytra?: string | null; back?: boolean;
-  accessories?: Accessory[]; pose?: Pose; paused?: boolean; zoom?: number; offset?: number;
+  accessories?: Equipped[]; pose?: Pose; paused?: boolean; zoom?: number; offset?: number;
+  shift?: number; focused?: string; onPick?(id?: string): void; zooming?: boolean;
   camera?: number; onReset?(): void; onZoom?(delta: number): void;
 }) {
   const sheet = useSheet(skin);
@@ -134,7 +137,12 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
   const model = useRef<HTMLDivElement>(null);
   const rest = back ? { x: -6, y: 166 } : REST;
   const turn = useRef({ ...rest });
-  const drag = useRef<{ x: number; y: number; t: number; v: number } | null>(null);
+  const savedTurn = useRef<typeof turn.current>(undefined);
+  const clickedAccessory = useRef(false);
+  const drag = useRef<{ x: number; y: number; t: number; v: number; moved: boolean; item?: string } | null>(null);
+  const [hover, setHover] = useState<{ id: string; x: number; y: number }>();
+  const hit = (target: EventTarget) => (target as Element).closest<HTMLElement>("[data-accessory]")?.dataset.accessory;
+  const hovered = onPick && hover && accessories.find(item => item.id === hover.id);
   const spin = useRef(0);
   const [dragging, setDragging] = useState(false);
   // The window hides while the game runs; the idle loop should not keep the compositor busy behind it.
@@ -171,6 +179,17 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
     apply();
   };
   useLayoutEffect(() => {
+    if (focused) {
+      cancelAnimationFrame(spin.current);
+      savedTurn.current ??= { ...turn.current };
+    } else if (savedTurn.current) {
+      cancelAnimationFrame(spin.current);
+      if (model.current) model.current.style.transition = "";
+      turn.current = savedTurn.current;
+      savedTurn.current = undefined;
+    }
+  }, [focused]);
+  useLayoutEffect(() => {
     cancelAnimationFrame(spin.current);
     if (camera !== undefined && model.current) model.current.style.transition = "";
     // Keep the nearest equivalent angle after a full spin.
@@ -185,26 +204,38 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
   useEffect(() => () => cancelAnimationFrame(spin.current), []);
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    setHover(undefined);
     cancelAnimationFrame(spin.current);
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0 };
-    setDragging(true);
+    drag.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0, moved: false, item: hit(e.target) };
   };
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d || !e.isPrimary) return;
+    if (!d.moved) {
+      if (onPick && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 5) return;
+      d.moved = true;
+      setDragging(true);
+    }
     const dx = (e.clientX - d.x) * 0.6;
     rotate(dx, -(e.clientY - d.y) * 0.3);
     // Degrees per ms, smoothed so one jittery sample does not decide the fling.
     d.v = 0.7 * d.v + (0.3 * dx) / Math.max(1, e.timeStamp - d.t);
     Object.assign(d, { x: e.clientX, y: e.clientY, t: e.timeStamp });
   };
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent) => {
+    if (!e.isPrimary) return;
     const d = drag.current;
     drag.current = null;
     setDragging(false);
-    if (!d || still) return;
+    if (!d || e.type !== "pointerup") return;
+    clickedAccessory.current = !!d.item || d.moved;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 5) onPick?.(d.item);
+      return;
+    }
+    if (still) return;
     // Coast: the release speed decays to rest in about half a second.
     let v = d.v * 16;
     const coast = () => {
@@ -229,7 +260,8 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
   return (
     <div
       ref={scene}
-      className={cx(s.scene, camera !== undefined && s.editor, (dragging || still) && s.still, paused && s.paused, s[pose])}
+      className={cx(s.scene, camera !== undefined && s.editor, onPick && s.interactive, zooming && s.zooming,
+        (dragging || still) && s.still, paused && s.paused, s[pose])}
       style={{ "--skin": sheet ? `url("${sheet}")` : "none", "--sheet": `${64 * px}px`, width: 20 * px, height: 36 * px } as CSSProperties}
       role="slider"
       aria-roledescription="turntable"
@@ -239,15 +271,25 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
       aria-valuemax={359}
       aria-valuenow={Math.round(((turn.current.y % 360) + 360) % 360)}
       tabIndex={0}
+      onPointerOver={onPick && (e => {
+        if (drag.current || e.pointerType === "touch") return;
+        const id = hit(e.target);
+        if (!id) return setHover(undefined);
+        if (id === hover?.id) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        setHover({ id, x: e.clientX - rect.left, y: e.clientY - rect.top });
+      })}
+      onPointerLeave={() => setHover(undefined)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onLostPointerCapture={onPointerUp}
       onKeyDown={onKeyDown}
-      onDoubleClick={reset}
+      onDoubleClick={() => { if (!onPick || !clickedAccessory.current) reset(); }}
     >
       {/* Keyed so a new skin swings in once it is ready; nothing is drawn while it loads. */}
-      {sheet !== undefined && <div className={s.joint} style={{ transform: `scale3d(${zoom}, ${zoom}, ${zoom}) translateY(${offset * px}px)` }}>
+      {sheet !== undefined && <div className={s.joint} style={{ transform: `scale3d(${zoom}, ${zoom}, ${zoom}) translate3d(${shift * px}px, ${offset * px}px, 0)` }}>
         <div key={sheet ?? "bare"} className={s.enter}>
           <div ref={model} className={s.model} style={{ transform: `rotateX(${turn.current.x}deg) rotateY(${turn.current.y}deg)` }}>
             <div className={s.flight}>
@@ -272,7 +314,8 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
                     <Box box={p.box} uv={p.base} px={px} center={p.center} textured={textured} seam={1} />
                     {textured && <Box box={p.box} uv={p.over} px={px} center={p.center} inflate={p.inflate} textured />}
                     {accessories.map(item => item.bones.filter(bone => bone.attachTo === p.name).map(bone =>
-                      <Attachment key={bone.name} item={item} bone={bone} pose={pose} px={px} still={still} />))}
+                      <Attachment key={item.id + ":" + bone.name} item={item}
+                        dim={!!focused && focused !== item.id} hover={hovered?.id === item.id} bone={bone} pose={pose} px={px} still={still} />))}
                   </div>
                 </div>
               ))}
@@ -280,6 +323,7 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
           </div>
         </div>
       </div>}
+      {hovered && hover && <span key={hover.id} className={s.tip} style={{ left: hover.x, top: hover.y }}>{hovered.name}</span>}
     </div>
   );
 }

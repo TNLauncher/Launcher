@@ -59,3 +59,15 @@
 .editor .attachment { animation: outfit 160ms var(--butter); }
 .editor.paused .enter, .editor.paused .attachment { animation: none; }
 @keyframes outfit { from { transform: scale3d(0.94, 0.94, 0.94); } }
+
+.editor.zooming:not(.still) > .joint { transition-duration: 150ms; }
+.interactive:not(:active) .attachment .face { cursor: pointer; }
+.dim .face { filter: brightness(0.58); }
+.hover .face { filter: brightness(1.18); }
+.tip {
+  position: absolute; z-index: 1; pointer-events: none; transform: translate(-50%, calc(-100% - 12px));
+  width: max-content; max-width: 180px; padding: 5px 9px; border-radius: var(--r-sm); overflow-wrap: anywhere;
+  background: var(--popover); box-shadow: var(--shadow-raised); color: var(--fg); font-size: 12px;
+  animation: tooltip 300ms step-end;
+}
+@keyframes tooltip { from { visibility: hidden; } to { visibility: visible; } }
