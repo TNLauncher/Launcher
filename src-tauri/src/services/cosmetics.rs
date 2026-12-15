@@ -336,7 +336,7 @@ mod tests {
         let c = signed.verify().unwrap();
         let mut inst = instance();
         let current = c.select(&inst).unwrap();
-        assert!(current.url(&c.version).ends_with("tncosmetics-1.5.0%2B26.4.jar"));
+        assert!(current.url(&c.version).ends_with("tncosmetics-2.0.0%2B26.4.jar"));
         assert!(current.url("1.2.0").ends_with("tnskins-1.2.0%2B26.4.jar"));
         let fabric: Variant =
             serde_json::from_str(r#"{"game":"1.21.1","loaders":{"fabric":"0.16.0"},"flavor":"fabric","sha256":""}"#)

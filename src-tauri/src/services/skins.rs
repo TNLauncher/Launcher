@@ -72,7 +72,11 @@ pub(super) fn wardrobe_provider(state: &AppState, id: &str) -> Result<(std::sync
     if !plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.wardrobe) {
         return Err(AppError::Invalid("This provider does not support a wardrobe".into()));
     }
-    Ok((plugin, json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data })))
+    let mut player = json!({ "name": acc.name, "uuid": acc.uuid, "data": acc.data });
+    if plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.pets) {
+        player["pets"] = json!(true);
+    }
+    Ok((plugin, player))
 }
 
 pub async fn wardrobe(state: &AppState, id: &str) -> Result<Vec<WardrobeSlot>> {

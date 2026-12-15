@@ -161,12 +161,11 @@ impl Source {
     }
 }
 
-fn supported(state: &AppState, id: &str) -> Result<()> {
+fn catalog_paths(state: &AppState, id: &str) -> Result<(&'static str, &'static str)> {
     let (plugin, _) = wardrobe_provider(state, id)?;
-    if !plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.accessories) {
-        return Err(AppError::Unsupported("This provider does not support accessories".into()));
-    }
-    Ok(())
+    let account = plugin.manifest.contributes.account.as_ref().filter(|s| s.accessories)
+        .ok_or_else(|| AppError::Unsupported("This provider does not support accessories".into()))?;
+    Ok(if account.pets { ("catalog?pets=1", "catalog-pets.json") } else { ("catalog", "catalog.json") })
 }
 
 fn read(path: &Path, limit: usize) -> Option<Vec<u8>> {
@@ -176,15 +175,15 @@ fn read(path: &Path, limit: usize) -> Option<Vec<u8>> {
 }
 
 pub async fn catalog(state: &AppState, id: &str) -> Result<Catalog> {
-    supported(state, id)?;
+    let (endpoint, file) = catalog_paths(state, id)?;
     let source = &state.accessories;
-    let fresh = match source.get("catalog", MAX_INDEX).await {
+    let fresh = match source.get(endpoint, MAX_INDEX).await {
         Err(AppError::Status { status: 404, .. }) => {
             return Err(AppError::Unsupported("Server does not support accessories".into()));
         }
         response => response,
     };
-    let path = state.paths.root.join("cache/accessories/catalog.json");
+    let path = state.paths.root.join("cache/accessories").join(file);
     // Serialize comparison and replacement so a slower request can't roll back the cache.
     let _guard = state.store_lock.lock().unwrap();
     let cached = read(&path, MAX_INDEX).and_then(|b| Catalog::verify(&b, &source.key));
@@ -205,13 +204,13 @@ pub async fn catalog(state: &AppState, id: &str) -> Result<Catalog> {
 }
 
 pub async fn model(state: &AppState, id: &str, item_id: &str) -> Result<Model> {
-    supported(state, id)?;
+    let (_, file) = catalog_paths(state, id)?;
     if !valid_id(item_id) {
         return Err(invalid());
     }
     let dir = state.paths.root.join("cache/accessories");
     let source = &state.accessories;
-    let index = read(&dir.join("catalog.json"), MAX_INDEX)
+    let index = read(&dir.join(file), MAX_INDEX)
         .and_then(|b| Catalog::verify(&b, &source.key))
         .ok_or_else(invalid)?;
     let item = index.items.iter().find(|i| i.id == item_id).ok_or_else(invalid)?;
@@ -446,6 +445,9 @@ mod tests {
             let saved = saved.clone();
             Bridge::new(move |call| {
                 assert_eq!(call.args[0]["data"]["sessionToken"], "test");
+                if call.method == "wardrobe" {
+                    assert_eq!(call.args[0]["pets"], true);
+                }
                 let mut rows = saved.lock().unwrap();
                 let result = match call.method {
                     "wardrobe" => rows.clone(),
@@ -463,7 +465,7 @@ mod tests {
         bridge.listening();
         let load = |enabled| {
             let manifest = json!({"api":1,"id":"test","name":"Test","version":"1",
-                "contributes":{"account":{"fields":[],"wardrobe":true,"accessories":enabled}}});
+                "contributes":{"account":{"fields":[],"wardrobe":true,"accessories":enabled,"pets":enabled}}});
             fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
             *state.plugins.write().unwrap() =
                 Registry::load(&[(state.paths.plugins_dir(), false)], vec![], bridge.clone());
@@ -527,7 +529,7 @@ mod tests {
         fs::write(dir.join(format!("{}.json", item(&asset)["sha256"].as_str().unwrap())), " ".repeat(asset.len()))
             .unwrap();
         assert!(model(&state, id, "hat").await.is_err());
-        fs::write(dir.join("catalog.json"), "invalid").unwrap();
+        fs::write(dir.join("catalog-pets.json"), "invalid").unwrap();
         assert!(catalog(&state, id).await.is_err());
         fs::remove_dir_all(root).unwrap();
     }

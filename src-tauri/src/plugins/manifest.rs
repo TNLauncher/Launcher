@@ -89,6 +89,8 @@ pub struct AccountSpec {
     pub wardrobe: bool,
     #[serde(default)]
     pub accessories: bool,
+    #[serde(default)]
+    pub pets: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

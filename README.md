@@ -31,14 +31,14 @@ Choose a TNLauncher profile and open **Customization**. You can try textures eve
 
 **Save outfit** stores the preview in one of ten named slots on your account. Click a saved outfit to preview it, then **Apply** to wear it. Reopen the tab or use **Sync wardrobe** to fetch changes from another device. Removing a saved outfit leaves your worn appearance intact. Texture URLs are public to anyone who has the link.
 
-For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories** and choose items. Check compatibility above **Apply**. Each viewer needs a compatible Cosmetics build. You can save outfits even if the selected instance can only show textures. After applying changes, rejoin the world to see them. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
+For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Pets require launcher and account plugin 1.3.0 or later and a pet-enabled catalog. Open **Customization → Accessories** and choose items. Check compatibility above **Apply**. Each viewer needs a compatible Cosmetics build. You can save outfits even if the selected instance can only show textures. After applying changes, rejoin the world to see them. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
 
 Use **Undo** to restore a replaced item or recover a draft immediately after switching outfits. If the catalog is offline, you can still update textures in a synced slot with the same accessories. Reconnect and use **Retry** to change accessories. If a slot has missing textures, use **Sync wardrobe** to retry loading it.
 
 With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
 - **Minecraft 1.12.2 through 1.21.11** uses a shared Java agent for the [47 listed releases](https://github.com/TNLauncher/Cosmetics/blob/main/legacy/clients.json), including Vanilla. Launch with the instance JVM argument `-Dtncosmetics.disabled=true` to disable these skin hooks.
-- **Minecraft 26.x** uses a mod on [compatible Fabric, Forge and NeoForge builds](https://github.com/TNLauncher/Cosmetics#compatibility). Disable `mods/tnlauncher-skins.jar` in the Mods tab to opt out. The filename is retained for compatibility with 1.1.0.
+- **Minecraft 26.x** uses a Java agent on Vanilla and a mod on [compatible Fabric, Forge and NeoForge builds](https://github.com/TNLauncher/Cosmetics#compatibility). Disable `mods/tnlauncher-skins.jar` in the Mods tab to opt out. The filename is retained for compatibility with 1.1.0.
 
 The launcher verifies the catalog signature and JAR SHA-256. The accessory panel and game launch check the same catalog, reusing an installed catalog for up to an hour per instance. Opening the panel does not install mods. The legacy agent stays in the launcher cache and is attached only for listed versions. Switching accounts or versions retires incompatible managed mods. Existing manual copies and known skin providers are detected by filename. See `launcher.log` for the status.
 
