@@ -8,7 +8,7 @@ import { launcher } from "@/shared/api/launcher";
 import { bumpPluginRevision } from "@/shared/api/pluginBridge";
 import { sources, type PluginEntry } from "@/shared/api/sources";
 import type { Account, Outfit } from "@/shared/api/models";
-import { AccessoriesPanel, ItemIcon } from "./AccessoriesPanel";
+import { AccessoriesPanel, ItemIcon, scrollStrip, TryButton } from "./AccessoriesPanel";
 import { outfitForSlot, sameAccessories } from "./accessories";
 import { errorMessage } from "@/shared/lib/format";
 import { useUi } from "@/shared/routes";
@@ -27,7 +27,7 @@ const url = (png: string) => "data:image/png;base64," + png;
 const body = (o: Outfit) => o.skin ? { texture: url(o.skin), slim: o.slim } : null;
 const same = (a: Outfit, b: Outfit) => a.slim === b.slim && parts.every(k => a[k] === b[k])
   && sameAccessories(a.accessories, b.accessories);
-const scale = () => Math.min(15, Math.max(7, Math.floor((window.innerHeight - 322) / 36)));
+const scale = () => Math.min(15, Math.max(7, Math.floor((window.innerHeight - 270) / 36)));
 
 export function CustomizationView() {
   const account = useLauncher(st => st.snapshot?.account);
@@ -58,14 +58,16 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   const [selected, select] = useState(0);
   const [undo, setUndo] = useState<{ draft?: Partial<Outfit>; selected: number; message: string }>();
   const [showItems, setShowItems] = useState(false);
-  const [view, setCamera] = useState<Part | "back" | "feet">("skin");
+  const [trial, preview] = useState<string | number>();
+  const [comparing, compare] = useState(false);
+  const [view, setCamera] = useState<Part | "back" | "feet" | "head" | "torso">("skin");
   const [zoom, setZoom] = useState(1);
   const [pose, setPose] = useState<Pose>("idle");
   const [paused, setPaused] = useState(false);
   const [reset, setReset] = useState(0);
   const setView = (next: typeof view) => {
     setCamera(next);
-    setZoom(next === "feet" ? 1.8 : 1);
+    setZoom(next === "feet" || next === "head" ? 1.8 : next === "torso" ? 1.4 : 1);
     setReset(n => n + 1);
   };
   const adjust = (delta: number) => setZoom(value => Math.min(2, Math.max(0.6, value + delta * 0.2)));
@@ -77,8 +79,13 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   const [px, setPx] = useState(scale);
   useEffect(() => {
     const resize = () => setPx(scale());
+    const clear = () => { compare(false); preview(undefined); };
+    window.addEventListener("blur", clear);
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("resize", resize);
+    };
   }, []);
   const get = (slot: number) => rows.find(row => row.slot === slot);
   const synced = enabled && query.isSuccess;
@@ -89,8 +96,12 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   // Only override edited parts when a delayed sync brings in the rest of the outfit.
   const look = { ...worn, ...draft };
   const currentItems = look.accessories ?? {};
-  const elytra = view === "elytra" && !!look.elytra;
-  const catalog = useAccessories(account.id, supports, rows, currentItems, showItems, elytra);
+  // Only the renderer gets a temporary outfit. Writes and undo always use the draft.
+  const outfit = comparing ? worn : typeof trial === "number" ? get(trial) : undefined;
+  const shown = outfit ?? look;
+  const elytra = view === "elytra" && !!shown.elytra;
+  const catalog = useAccessories(account.id, supports, rows, currentItems, showItems, elytra,
+    !comparing && typeof trial === "string" ? trial : undefined, outfit);
   const { models, covered, editable, compatibility } = catalog;
   const browsing = catalog.available && showItems;
   const saved = get(target);
@@ -100,16 +111,22 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   const saveOutfit = outfitForSlot(look, saved, name, editable);
   const changed = !same(look, worn);
   const writableSlots = slots.filter(n => !get(n)?.unavailable);
-  const saveTarget = selected || writableSlots.find(n => !get(n)) || writableSlots[0];
-  const preview = body(look);
-  const wings = view === "elytra" || (!covered && !look.cape && view === "skin");
-  const hint = elytra && covered ? "Elytra temporarily hide back accessories." :
-    covered && look.cape ? "Back accessories temporarily hide your cape." :
-    (view === "cape" || view === "elytra") && !look[view]
-      ? `Upload ${view === "cape" ? "a cape" : "an elytra"} texture to preview it here.`
-      : "Drag or use arrows to turn · Double-click to reset";
+  const freeSlot = writableSlots.find(n => !get(n));
+  const occupied = slots.filter(n => get(n));
+  const saveTarget = selected || freeSlot || writableSlots[0];
+  const back = view === "back" || view === "cape" || view === "elytra";
+  const offset = view === "feet" ? -10 : view === "head" ? 10 : view === "torso" ? 2 : 0;
+  const wings = (elytra && !catalog.previewBack) || (!covered && !shown.cape && view === "skin");
+  const hint = catalog.trial?.replaced.length ? "Replaces " + catalog.trial.replaced.join(", ") :
+    catalog.candidate ? "Click to equip" :
+    elytra && covered ? "Elytra temporarily hide back accessories." :
+    covered && shown.cape ? "Back accessories temporarily hide your cape." :
+    "Drag or use arrows to turn · Double-click to reset";
+  const status = comparing ? "Wearing" : outfit ? "Trying " + outfit.name :
+    catalog.candidate ? "Trying " + catalog.candidate.name : !synced || changed ? "Preview" : "Wearing";
 
   function edit(next: Partial<Outfit> | undefined, message?: string) {
+    preview(undefined);
     setUndo(message ? { draft, selected, message } : undefined);
     setDraft(next);
     setError("");
@@ -179,37 +196,48 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   }
 
   return <View className={s.view}>
-    <section className={p.stage} aria-label="Character preview">
+    <section className={p.stage + " " + s.stage} aria-label="Character preview">
       <div className={s.identity}><strong>{account.name}</strong>
-        <span>{sourceUnavailable || catalog.incomplete ? "Partial preview" : !synced || changed ? "Preview" : "Wearing"}</span>
+        <span role="status" title={status}>{sourceUnavailable || catalog.incomplete ? "Partial preview" : status}</span>
       </div>
       <div className={s.turntable}>
-        <SkinModel camera={reset} skin={preview} px={px} back={view !== "skin" && view !== "feet"} label="Turn character"
-          accessories={catalog.accessories} pose={pose} paused={paused} zoom={zoom} feet={view === "feet" && pose !== "fly"}
+        <SkinModel camera={reset} skin={body(shown)} px={px} back={back} label="Turn character"
+          accessories={catalog.accessories} pose={pose} paused={paused} zoom={zoom} offset={offset}
           onZoom={adjust} onReset={() => setView("skin")}
-          cape={!covered && !wings && look.cape ? url(look.cape) : null} elytra={wings && look.elytra ? url(look.elytra) : null} />
-        <div className={p.floor} />
+          cape={!covered && !wings && shown.cape ? url(shown.cape) : null} elytra={wings && shown.elytra ? url(shown.elytra) : null} />
+        {zoom === 1 && <div className={p.floor + " " + s.floor} />}
       </div>
       <div className={s.tools}>
         <IconButton label="Zoom out" icon="remove" disabled={zoom <= 0.6} onClick={() => adjust(-1)} />
         <IconButton label="Zoom in" icon="add" disabled={zoom >= 2} onClick={() => adjust(1)} />
         <IconButton label="Reset camera" icon="restart_alt" onClick={() => setView("skin")} />
-        <IconButton label={paused ? "Resume motion" : "Pause motion"} icon={paused ? "play_arrow" : "pause"} onClick={() => setPaused(!paused)} />
       </div>
       <div className={s.camera}>
         <div className={s.controls}>
-          <PillGroup label="Preview" wrap>
-            {(["skin", "back", "cape", "elytra"] as const).map(k => <Pill key={k} pressed={view === k || (k === "skin" && view === "feet")} onClick={() => setView(k)}>
-              {k === "skin" ? "Front" : k === "back" ? "Back" : labels[k]}
-            </Pill>)}
+          <PillGroup label="Preview">
+            {(["skin", "back", "cape", "elytra"] as const).map(k => (k === "skin" || k === "back" || look[k]) &&
+              <Pill key={k} pressed={view === k} onClick={() => setView(k)}>
+                {k === "skin" ? offset ? "Full body" : "Front" : k === "back" ? "Back" : labels[k]}
+              </Pill>)}
           </PillGroup>
-          <PillGroup label="Pose" wrap>
+          <PillGroup label="Pose">
             {(["idle", "walk", "fly"] as const).map(k => <Pill key={k} pressed={pose === k} onClick={() => {
-              setPose(k); if (k === "fly" && view === "feet") setView("skin");
+              setPose(k); if (k === "fly" && offset) setView("skin");
             }}>{k === "idle" ? "Idle" : k === "walk" ? "Walk" : "Fly"}</Pill>)}
+            <IconButton label={paused ? "Resume motion" : "Pause motion"} icon={paused ? "play_arrow" : "pause"} onClick={() => setPaused(!paused)} />
           </PillGroup>
+          <Pill pressed={comparing} icon="compare" title="Hold to see what you’re wearing"
+            disabled={!changed || !synced || active?.unavailable || busy}
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              compare(true);
+            }}
+            onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)}
+            onKeyDown={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); compare(true); } }}
+            onKeyUp={e => { if (e.key === " " || e.key === "Enter") compare(false); }} onBlur={() => compare(false)}>Compare</Pill>
         </div>
-        <span role="status">{hint}</span>
+        <span role="status" title={hint}>{hint}</span>
       </div>
     </section>
     <section className={p.side} aria-label="Customization">
@@ -230,11 +258,15 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
       <div className={browsing ? s.picker : s.editor}>
         {browsing && !catalog.loaded ? <span className={s.hint}>
           {catalog.isFetching ? "Loading accessories…" : "Retry to preview your accessories."}
-        </span> : browsing ? <AccessoriesPanel {...catalog.panel} models={models} current={currentItems}
+        </span> : browsing ? <AccessoriesPanel preview={preview} {...catalog.panel} models={models} current={currentItems}
           disabled={!editable || locked || sourceUnavailable}
           change={(accessories, message, focus) => {
             if (!sameAccessories(accessories, currentItems)) edit({ ...draft, accessories }, message);
-            if (focus) setView(covers(focus) ? "back" : focus === "feet" && pose !== "fly" ? "feet" : "skin");
+            if (!focus) return;
+            const next = covers(focus) || focus === "tail" ? "back" : pose === "fly" ? "skin" :
+              focus === "head" || focus === "face" ? "head" : focus === "feet" ? "feet" :
+              focus === "chest" || focus === "hands" ? "torso" : "skin";
+            if (next !== view) setView(next);
           }} /> : <>
           <div className={s.group}>
             <h2>Player model</h2>
@@ -254,7 +286,7 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
               upload={file => upload(part, file)}
               clear={() => {
                 edit({ ...draft, [part]: null, ...(part === "skin" && { slim: false }) });
-                setView(part);
+                setView("skin");
               }} />)}
             <span className={s.hint}>PNG files up to 128 KiB each</span>
           </div>
@@ -292,7 +324,7 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
             <span role="status" title={query.isError ? errorMessage(query.error) : undefined}>Sync unavailable. You can still preview textures.</span>
             <Button size="sm" icon="refresh" disabled={busy} onClick={() => query.refetch()}>Retry</Button>
           </> : <>
-            <span>{rows.filter(r => r.slot).length} / 10</span>
+            <span>{occupied.length} / 10</span>
             {rows.some(row => row.unavailable) && <span role="status">
               {active?.unavailable ? "Worn outfit unavailable. Sync to retry." : "Missing textures. Sync to retry."}
             </span>}
@@ -300,13 +332,12 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
               void query.refetch(); if (supports) catalog.retry(true);
             }} />
           </>}
-        {selected > 0 && get(selected) && <Button variant="link" disabled={locked || sourceUnavailable} onClick={() => open(selected, "delete")}>Delete outfit</Button>}
       </div>
-      <div className={s.slots}>
-        {slots.map(slot => {
+      <div className={s.slots} onWheel={scrollStrip}>
+        {(freeSlot ? [...occupied, freeSlot] : occupied).map(slot => {
           const row = get(slot);
           const title = !synced || row?.unavailable ? `Slot ${slot} unavailable` : row ? `Preview ${row.name}` : `Save to slot ${slot}`;
-          return <button key={slot} type="button" className={s.slot} title={title} aria-label={title}
+          return <TryButton key={slot} preview={preview} candidate={row && slot !== selected ? slot : undefined} className={s.slot} title={title} aria-label={title}
             aria-pressed={row ? selected === slot : undefined} disabled={locked || (row ? row.unavailable : sourceUnavailable)}
             onClick={() => {
               if (!row) return open(slot, "save");
@@ -323,10 +354,12 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
                 return <ItemIcon key={k} model={models.has(entry.id) ? models.get(entry.id) : null} color={entry.color} />;
               })}</div>}
               <span>{row.name}</span>
-            </> : <><Icon name="add" /><span>Slot {slot}</span></>}
-          </button>;
+            </> : <Icon name="add" />}
+          </TryButton>;
         })}
       </div>
+      {selected > 0 && get(selected) && <IconButton icon="delete" label="Delete outfit" disabled={locked || sourceUnavailable}
+        onClick={() => open(selected, "delete")} />}
     </section>
     {dialog && <Dialog open title={dialog === "save" ? "Save outfit" : "Delete outfit?"}
       onClose={() => { if (!busy) { setDialog(null); setError(""); } }}

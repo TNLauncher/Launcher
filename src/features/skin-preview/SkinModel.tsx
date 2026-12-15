@@ -111,7 +111,7 @@ function Attachment({ item, bone, pose, px, still }: {
     const sheet = texture(item);
     return sheet instanceof HTMLCanvasElement ? sheet.toDataURL() : sheet.src;
   }, [item.image, item.color]);
-  return <div className={s.joint} style={{
+  return <div className={cx(s.joint, s.attachment)} style={{
     "--skin": `url("${src}")`, "--sheet": `${item.image.width * px}px`,
   } as CSSProperties}>
     <Joint item={item} bone={bone} pose={pose} px={px} still={still} />
@@ -123,10 +123,10 @@ function Attachment({ item, bone, pose, px, still }: {
  * Home to face front again. Without a skin it is a plain silhouette.
  */
 export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accessories = [], pose = "idle", paused,
-  zoom = 1, feet, camera, onReset, onZoom }: {
+  zoom = 1, offset = 0, camera, onReset, onZoom }: {
   skin: Skin | null | undefined; px: number; label: string; onTurn?(): void;
   cape?: string | null; elytra?: string | null; back?: boolean;
-  accessories?: Accessory[]; pose?: Pose; paused?: boolean; zoom?: number; feet?: boolean;
+  accessories?: Accessory[]; pose?: Pose; paused?: boolean; zoom?: number; offset?: number;
   camera?: number; onReset?(): void; onZoom?(delta: number): void;
 }) {
   const sheet = useSheet(skin);
@@ -158,6 +158,7 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
     scene.current?.setAttribute("aria-valuenow", String(Math.round(((turn.current.y % 360) + 360) % 360)));
   };
   const rotate = (dx: number, dy: number) => {
+    if (model.current) model.current.style.transition = "none";
     onTurn?.();
     turn.current.y += dx;
     turn.current.x = Math.max(-35, Math.min(35, turn.current.x + dy));
@@ -171,8 +172,11 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
   };
   useLayoutEffect(() => {
     cancelAnimationFrame(spin.current);
-    turn.current = { ...rest };
-  }, [sheet, camera, back]);
+    if (camera !== undefined && model.current) model.current.style.transition = "";
+    // Keep the nearest equivalent angle after a full spin.
+    const y = rest.y + Math.round((turn.current.y - rest.y) / 360) * 360;
+    turn.current = { x: rest.x, y };
+  }, [camera === undefined ? sheet : camera, back]);
   useEffect(() => {
     if (still) cancelAnimationFrame(spin.current);
   }, [still]);
@@ -225,7 +229,7 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
   return (
     <div
       ref={scene}
-      className={cx(s.scene, (dragging || still) && s.still, paused && s.paused, s[pose])}
+      className={cx(s.scene, camera !== undefined && s.editor, (dragging || still) && s.still, paused && s.paused, s[pose])}
       style={{ "--skin": sheet ? `url("${sheet}")` : "none", "--sheet": `${64 * px}px`, width: 20 * px, height: 36 * px } as CSSProperties}
       role="slider"
       aria-roledescription="turntable"
@@ -243,7 +247,7 @@ export function SkinModel({ skin, px, label, onTurn, cape, elytra, back, accesso
       onDoubleClick={reset}
     >
       {/* Keyed so a new skin swings in once it is ready; nothing is drawn while it loads. */}
-      {sheet !== undefined && <div className={s.joint} style={{ transform: `scale3d(${zoom}, ${zoom}, ${zoom}) translateY(${feet ? -10 * px : 0}px)` }}>
+      {sheet !== undefined && <div className={s.joint} style={{ transform: `scale3d(${zoom}, ${zoom}, ${zoom}) translateY(${offset * px}px)` }}>
         <div key={sheet ?? "bare"} className={s.enter}>
           <div ref={model} className={s.model} style={{ transform: `rotateX(${turn.current.x}deg) rotateY(${turn.current.y}deg)` }}>
             <div className={s.flight}>

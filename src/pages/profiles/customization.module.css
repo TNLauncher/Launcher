@@ -1,18 +1,37 @@
 .empty { display: grid; place-items: center; }
 .view {
-  display: grid; height: 100%; grid-template-columns: minmax(0, 1fr) clamp(360px, 33vw, 440px);
+  display: grid; height: 100%; grid-template-columns: minmax(0, 1fr) clamp(360px, 35vw, 456px);
   grid-template-rows: minmax(0, 1fr) auto;
 }
+.view .stage {
+  background:
+    radial-gradient(ellipse 52% 70% at 46% 28%, rgb(175 182 194 / 0.16), transparent 76%),
+    linear-gradient(165deg, var(--window) 20%, var(--lowest) 90%);
+}
+.stage::after {
+  content: ""; pointer-events: none; position: absolute; inset: auto 0 0; height: 110px; z-index: 1;
+  background: linear-gradient(transparent, var(--lowest) 45%);
+}
+.turntable .floor {
+  width: 115%; height: 13%; bottom: -1%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.8), transparent 72%), linear-gradient(var(--panel), var(--lowest));
+  box-shadow: var(--highlight), 0 3px 0 var(--lowest), 0 14px 28px rgb(0 0 0 / 0.42);
+}
 .identity {
-  position: absolute; top: var(--page-top); left: var(--page-gutter); display: grid; gap: var(--space-unit);
+  position: absolute; top: var(--page-top); left: var(--page-gutter); max-width: calc(50% - 60px); display: grid; gap: var(--space-unit);
   color: var(--muted); font-size: 12px;
 }
+
+.identity span, .identity strong, .camera > span, .description, .catalog button > span {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
 .identity strong { color: var(--fg); font-size: 16px; font-weight: 500; }
-.turntable { position: relative; display: grid; justify-items: center; margin-bottom: 48px; }
+.turntable { position: relative; display: grid; justify-items: center; margin-bottom: 60px; }
 .turntable > :first-child { z-index: 1; }
 .camera {
   display: grid; justify-items: center; gap: var(--space-sibling); position: absolute; bottom: var(--space-group);
-  font-size: 12px; color: var(--muted);
+  grid-template-columns: minmax(0, 1fr); max-width: 100%; padding: 0 var(--space-sibling);
+  font-size: 12px; color: var(--muted); text-align: center;
 }
 .group { display: grid; gap: var(--space-content); min-width: 0; }
 .models, .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sibling); }
@@ -48,27 +67,35 @@
 .swatch { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-sm); background: var(--panel); color: var(--muted); }
 .swatch [data-part] { width: 20px; height: 32px; background-size: 128px auto; background-position: -2px -2px; image-rendering: pixelated; }
 .swatch [data-part="elytra"] { width: 16px; background-size: 102.4px auto; background-position: -57.6px -3.2px; }
-.wardrobe { grid-column: 1 / -1; padding: var(--space-content) var(--page-x) var(--space-group); border-top: 1px solid var(--border); }
-.heading { display: flex; gap: var(--space-sibling); align-items: center; margin-bottom: var(--space-sibling); }
+.wardrobe {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-group);
+  padding: var(--space-content) var(--page-x); border-top: 1px solid var(--border);
+}
+.heading { display: flex; gap: var(--space-sibling); align-items: center; flex-wrap: wrap; }
 .heading span { font-variant-numeric: tabular-nums; }
-.heading button:last-child:not(:only-of-type) { margin-left: auto; }
-.slots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--space-sibling); }
+.slots, .strip {
+  min-width: 0; display: flex; gap: var(--space-sibling); overflow-x: auto; scrollbar-width: thin;
+  padding: var(--space-glyph); margin: -4px;
+}
+.slots { flex: 1; }
 .slot {
-  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-glyph);
-  height: 76px; min-width: 0; font-size: 12px; border-radius: var(--r-sm); background: var(--panel);
+  position: relative; display: flex; justify-content: center; align-items: center; gap: var(--space-sibling);
+  height: 52px; min-width: 52px; flex: none; padding: 0 var(--space-content);
+  font-size: 12px; border-radius: var(--r-sm); background: var(--panel);
   border: 1px solid var(--border); transition: background var(--quick) var(--butter), border-color var(--quick) var(--butter);
 }
 .slot:not([aria-pressed]) { background: transparent; border-style: dashed; color: var(--muted); }
-.slot > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.slot > span { max-width: 116px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .slot .swatch { background: transparent; }
+.mini { display: flex; gap: var(--space-unit); }
+.mini img, .mini :global(.icon) { width: 18px; height: 18px; font-size: 18px; object-fit: contain; }
 .thumbnail { position: relative; width: 32px; height: 40px; }
 .thumbnail span { position: absolute; background-size: 128px auto; image-rendering: pixelated; }
 @media (max-height: 710px) {
   .view > section:nth-child(2) { padding-block: var(--space-group); }
   .group { gap: var(--space-sibling); }
   .models button { padding-block: var(--pad-item); }
-  .slot { height: 68px; }
-  .wardrobe { padding-block: var(--space-sibling); }
+  .wardrobe { padding-block: 10px; }
 }
 
 .view > section:nth-child(2) { gap: var(--space-group); }
@@ -83,54 +110,90 @@
 .picker, .list { flex: 1; gap: var(--space-sibling); }
 .picker { overflow: hidden; padding-inline: var(--space-glyph); margin-inline: -4px; }
 .picker .list { margin-inline: -4px; padding-inline: var(--space-glyph); }
-.equipped {
-  display: grid; gap: var(--space-glyph); max-height: 34%; min-height: 65px;
-  padding-top: var(--space-sibling); border-top: 1px solid var(--border);
-  grid-template-rows: auto minmax(0, 1fr);
+.filters, .equipped { display: flex; gap: var(--space-sibling); align-items: center; flex: none; }
+.filters > div { mask-image: linear-gradient(to right, transparent, black 6px, black calc(100% - 12px), transparent); padding: var(--space-glyph); margin: -4px; flex: 1; }
+.filters .categories { mask-image: none; }
+.categories button { flex: 1; justify-content: center; padding-inline: var(--space-label); }
+@media (max-width: 1230px) {
+  .categories:has(:nth-child(5)) button[aria-pressed="false"] span { display: none; }
+  .categories:has(:nth-child(5)) button[aria-pressed="true"] { flex: 2; }
 }
-.equipped > div { overflow-y: auto; padding-inline: var(--space-glyph); }
-.worn + .worn { margin-top: var(--space-sibling); }
+.filters > button { border: none; background: transparent; width: 24px; }
+.filters > button:hover:enabled { background: var(--btn); }
+.filters > button:disabled { opacity: 0.3; }
+.filters button[aria-pressed="false"] { background: var(--panel); }
+.filters button[aria-pressed="false"]:hover { background: var(--btn-hover); }
+.equipped { min-height: 53px; padding-top: var(--space-sibling); border-top: 1px solid var(--border); }
+.equipped h2 { white-space: nowrap; font-size: 13px; }
+.strip button {
+  display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0;
+  background: var(--panel); border: 1px solid var(--card-border); border-radius: var(--r-sm);
+}
+.strip button:hover { background: var(--btn-hover); }
+.strip img { width: 32px; height: 32px; object-fit: contain; }
+.description { flex: 1; }
+.description small, .catalog small { color: var(--muted); font-size: 12px; display: block; }
+.equipped input {
+  cursor: pointer; height: 28px; width: 36px; border-radius: var(--r-sm); padding: 2px;
+  background: var(--btn); border: 1px solid var(--border);
+}
 .turntable > :first-child:focus-visible { outline-offset: 6px; }
 .camera, .tools, .identity { z-index: 2; }
-.camera { padding: 0 var(--space-sibling); text-align: center; }
+.camera > span { max-width: 100%; }
+.controls > div { align-items: center; overflow: visible; }
+.controls > button:disabled { opacity: 0.58; cursor: default; }
+.controls > button:disabled:hover { background: var(--btn); color: var(--muted); }
+.controls button { height: 30px; }
+.controls button[aria-label] { width: 30px; padding: 0; }
 .tools {
   position: absolute; top: var(--page-top); right: var(--page-gutter);
   display: flex; gap: var(--space-glyph);
 }
-.controls { display: flex; align-items: center; gap: var(--space-section); }
-.notice, .worn { display: flex; align-items: center; gap: var(--space-sibling); overflow-wrap: anywhere; }
-.notice { justify-content: space-between; font-size: 12px; color: var(--muted); }
-.notice h2 { color: var(--fg); margin-right: auto; }
-.worn div { flex: 1; }
-.worn small, .catalog small { color: var(--muted); font-size: 12px; display: block; }
-.worn input {
-  cursor: pointer; height: 28px; width: 36px; border-radius: var(--r-sm); padding: 2px;
-  background: var(--btn); border: 1px solid var(--border);
+.controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-content); }
+.notice {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-sibling);
+  overflow-wrap: anywhere; font-size: 12px; color: var(--muted);
 }
-.catalog { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sibling); }
+.catalog {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sibling);
+  animation: reveal 150ms var(--butter);
+}
+@keyframes reveal { from { opacity: 0.5; } }
 .catalog button {
-  position: relative; padding: var(--pad-item); display: grid; justify-items: center; align-content: start; gap: var(--space-unit);
-  grid-template-rows: auto 1fr auto;
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px;
+  min-width: 0; padding: var(--space-content) var(--space-glyph) var(--space-sibling);
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: var(--space-unit);
+  background: var(--panel); border: 1px solid var(--card-border); border-radius: var(--r-sm); font-size: 12px;
+  box-shadow: var(--highlight);
+  transition: background 140ms var(--butter), border-color 160ms var(--butter), transform 140ms var(--butter);
 }
-.catalog button:hover:enabled { background: var(--card-hover); }
+.catalog button:hover:enabled { background: var(--card-hover); transform: translateY(-2px); }
+.catalog button:hover:enabled::before { content: ""; position: absolute; inset: auto 0 -3px; height: 3px; }
+.catalog button:hover:enabled img { transform: scale(1.06); }
 .catalog button:disabled { cursor: default; }
 .catalog button[aria-pressed="true"] { border-color: var(--accent); background: rgb(0 113 227 / 0.12); }
-.catalog button > span { overflow-wrap: anywhere; }
-.catalog button > :last-child:global(.icon) { color: var(--link); position: absolute; top: 4px; right: 4px; }
-.catalog img, .catalog button > :first-child { width: 44px; height: 44px; margin-bottom: var(--space-glyph); object-fit: contain; }
-.catalog img, .mini img { image-rendering: pixelated; }
-.slot { position: relative; }
-.mini { position: absolute; top: 4px; right: 4px; display: grid; gap: var(--space-unit); }
-.mini img, .mini :global(.icon) { width: 14px; height: 14px; font-size: 14px; }
-@media (max-width: 1030px) {
-  .controls { gap: var(--space-content); }
+.catalog button:focus-visible > span { white-space: normal; overflow-wrap: anywhere; }
+.catalog button > span { max-width: 100%; font-weight: 500; }
+.catalog button > :last-child:global(.icon) {
+  color: var(--link); position: absolute; top: 5px; right: 5px; animation: check 160ms var(--butter);
+}
+@keyframes check { from { transform: scale(0.5); } }
+.catalog button > :first-child {
+  width: clamp(56px, 7vh, 64px); height: clamp(56px, 7vh, 64px); margin-bottom: var(--space-glyph);
+  object-fit: contain; transition: transform 140ms var(--butter);
+}
+.catalog img, .mini img, .strip img { image-rendering: pixelated; }
+@media (max-width: 1140px) {
+  .controls { gap: var(--space-sibling); }
   .controls button { padding-inline: var(--space-sibling); }
+  .controls > div { gap: var(--space-glyph); }
 }
 @media (max-height: 710px) {
   .view > section:nth-child(2) { gap: var(--space-sibling); }
-  .catalog img, .catalog button > :first-child { width: 32px; height: 32px; margin-bottom: 0; }
+  .catalog button > :first-child { width: 44px; height: 44px; margin-bottom: 0; }
   .catalog button { padding: var(--space-glyph); }
-  .equipped { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); gap: var(--space-content); min-height: 44px; }
-  .equipped h2 { margin-top: var(--space-sibling); }
+  .list { gap: var(--space-glyph); }
+  .catalog small { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog button:hover:enabled, .catalog button:hover:enabled img { transform: none; }
 }

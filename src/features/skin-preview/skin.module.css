@@ -53,3 +53,9 @@
 .fly .head { animation: none; transform: rotateX(42deg); }
 .fly .armL { animation: none; transform: rotateZ(-20deg) rotateX(-12deg); }
 .fly .armR { animation: none; transform: rotateZ(20deg) rotateX(-12deg); }
+
+.editor:not(.still) > .joint, .editor:not(.still) .model { transition: transform 320ms var(--butter); }
+.editor .enter { animation: outfit 200ms var(--butter); }
+.editor .attachment { animation: outfit 160ms var(--butter); }
+.editor.paused .enter, .editor.paused .attachment { animation: none; }
+@keyframes outfit { from { transform: scale3d(0.94, 0.94, 0.94); } }

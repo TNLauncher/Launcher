@@ -85,11 +85,11 @@
     mode = "online";
     await click("Retry");
     await wait(() => document.querySelector('[data-bone="wings"]'));
-    await click("Accessory slot");
-    const options = [...document.querySelectorAll('[role="option"]')];
-    assert(options.length === items.length + 1, "Empty categories should be hidden");
-    options.find(el => el.innerText.includes("Back")).click();
-    await wait(() => !button("Boots"));
+    const filters = () => [...document.querySelectorAll('[aria-label="Accessory slot"] button')];
+    assert(filters().length === items.length + 1, "Empty categories should be hidden");
+    const category = name => filters().find(el => el.textContent.endsWith(name)).click();
+    category("Back");
+    await wait(() => !button("Boots") && !button("Pack")?.disabled);
     await click("Pack");
     const undo = await wait(() => button("Undo"));
     for (const el of [undo, document.querySelector("#outfit-status")]) {
@@ -100,8 +100,7 @@
     await click("Appearance");
     await click("Accessories");
     await click("Undo");
-    await click("Accessory slot");
-    document.querySelector('[role="option"]').click();
+    category("All");
     await click("Boots");
     await click("Golden");
     await click("Undo");
