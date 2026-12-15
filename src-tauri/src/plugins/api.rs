@@ -411,6 +411,8 @@ pub struct Outfit {
 #[derive(Serialize, Deserialize)]
 pub struct WardrobeSlot {
     pub slot: u8,
+    #[serde(skip_deserializing)]
+    pub unavailable: bool,
     #[serde(flatten)]
     pub outfit: Outfit,
 }

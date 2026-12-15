@@ -28,17 +28,18 @@ fn validate_upload(png: &str, height: u32) -> Result<()> {
         return Err(invalid());
     }
     let bytes = STANDARD.decode(png).map_err(|_| invalid())?;
-    if bytes.len() > MAX_UPLOAD || !bytes.starts_with(PNG) {
-        return Err(invalid());
-    }
-    let image = decode_png(bytes, 64).ok_or_else(invalid)?;
-    if image.width() != 64 || image.height() != height {
+    if !valid_texture(&bytes, height) {
         return Err(invalid());
     }
     Ok(())
 }
 
-pub(super) fn decode_png(bytes: Vec<u8>, size: u32) -> Option<image::DynamicImage> {
+fn valid_texture(bytes: &[u8], height: u32) -> bool {
+    bytes.len() <= MAX_UPLOAD && bytes.starts_with(PNG)
+        && decode_png(bytes, 64).is_some_and(|image| image.width() == 64 && image.height() == height)
+}
+
+pub(super) fn decode_png(bytes: &[u8], size: u32) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(size);
@@ -75,12 +76,10 @@ pub(super) fn wardrobe_provider(state: &AppState, id: &str) -> Result<(std::sync
 }
 
 pub async fn wardrobe(state: &AppState, id: &str) -> Result<Vec<WardrobeSlot>> {
-    use futures_util::{stream, StreamExt};
     let (plugin, player) = wardrobe_provider(state, id)?;
     let uuid = player["uuid"].clone();
     let mut rows = plugin.account()?.wardrobe(player).await?;
     let mut seen = [false; 11];
-    let mut urls = std::collections::HashSet::new();
     let supported = plugin.manifest.contributes.account.as_ref().is_some_and(|s| s.accessories);
     for row in &mut rows {
         let o = &mut row.outfit;
@@ -97,32 +96,45 @@ pub async fn wardrobe(state: &AppState, id: &str) -> Result<Vec<WardrobeSlot>> {
             if !host_allowed(&plugin.manifest.permissions.hosts, url) {
                 return Err(AppError::Invalid("Invalid wardrobe texture host".into()));
             }
-            urls.insert(url.clone());
         }
     }
-    let mut downloads = stream::iter(urls).map(|url| async move {
-        let png = texture(state, &url).await?;
-        Ok::<_, AppError>((url, STANDARD.encode(png)))
-    }).buffer_unordered(4);
-    let mut images = std::collections::HashMap::new();
-    while let Some(file) = downloads.next().await {
-        let (url, png) = file?;
-        images.insert(url, png);
-    }
-    for row in &mut rows {
-        let o = &mut row.outfit;
-        for (field, height) in [(&mut o.skin, 64), (&mut o.cape, 32), (&mut o.elytra, 32)] {
-            if let Some(url) = field {
-                let png = &images[url];
-                validate_upload(png, height)?;
-                url.clone_from(png);
-            }
-        }
-    }
+    load_textures(state, &mut rows).await;
     if account::find(state, id)?.uuid != uuid {
         return Err(AppError::Conflict("Account changed while loading wardrobe".into()));
     }
     Ok(rows)
+}
+
+async fn load_textures(state: &AppState, rows: &mut [WardrobeSlot]) {
+    use futures_util::{stream, StreamExt};
+    let mut urls = std::collections::HashSet::new();
+    for row in rows.iter() {
+        let o = &row.outfit;
+        for (field, height) in [(&o.skin, 64), (&o.cape, 32), (&o.elytra, 32)] {
+            if let Some(url) = field {
+                urls.insert((url.clone(), height));
+            }
+        }
+    }
+    let mut downloads = stream::iter(urls).map(|(url, height)| async move {
+        let png = texture(state, &url, Some(height)).await;
+        ((url, height), png)
+    }).buffer_unordered(4);
+    let mut images = std::collections::HashMap::new();
+    while let Some((key, result)) = downloads.next().await {
+        if let Ok(png) = result {
+            images.insert(key, STANDARD.encode(png));
+        }
+    }
+    for row in rows {
+        let o = &mut row.outfit;
+        for (field, height) in [(&mut o.skin, 64), (&mut o.cape, 32), (&mut o.elytra, 32)] {
+            if let Some(url) = field.take() {
+                *field = images.get(&(url, height)).cloned();
+                row.unavailable |= field.is_none();
+            }
+        }
+    }
 }
 
 pub async fn set_outfit(state: &AppState, id: &str, slot: u8, outfit: Option<Outfit>) -> Result<()> {
@@ -178,7 +190,7 @@ pub async fn skin(state: &AppState, id: &str) -> Result<Option<SkinView>> {
         Err(e) => return Err(e),
     };
     let Some(skin) = skin else { return Ok(None) };
-    let png = texture(state, &skin.url).await?;
+    let png = texture(state, &skin.url, None).await?;
     Ok(Some(SkinView { texture: format!("data:image/png;base64,{}", STANDARD.encode(png)), slim: skin.slim }))
 }
 
@@ -199,17 +211,24 @@ async fn resolve(state: &AppState, acc: &Account) -> Result<Option<Skin>> {
 
 /// The PNG behind `url`, from the cache when seen before. Texture links are content-addressed, so it never goes stale.
 // ponytail: no eviction, a skin is a few KB; prune the folder if it ever grows.
-async fn texture(state: &AppState, url: &str) -> Result<Vec<u8>> {
+async fn texture(state: &AppState, url: &str, height: Option<u32>) -> Result<Vec<u8>> {
     let path = state.paths.skins_dir().join(format!("{}.png", hash(url)));
+    let valid = |png: &[u8]| match height {
+        Some(h) => valid_texture(png, h),
+        None => png.len() <= MAX_BYTES && png.starts_with(PNG) && decode_png(png, 1024).is_some(),
+    };
     if let Ok(png) = std::fs::read(&path) {
-        return Ok(png);
+        if valid(&png) {
+            return Ok(png);
+        }
     }
     let png = http::fetch_bytes(&state.http, url).await?;
-    if png.len() > MAX_BYTES || !png.starts_with(PNG) {
+    if !valid(&png) {
         return Err(AppError::Invalid(format!("{url} is not a skin")));
     }
     std::fs::create_dir_all(state.paths.skins_dir())?;
-    std::fs::write(&path, &png)?;
+    let _guard = state.store_lock.lock().unwrap();
+    storage::write_bytes(&path, &png)?;
     Ok(png)
 }
 
@@ -236,6 +255,31 @@ fn hash(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn repairs_a_corrupt_texture_and_reuses_the_valid_copy() {
+        let root = std::env::temp_dir().join(format!("tn-skin-repair-{}", std::process::id()));
+        let state = AppState::new(root.clone()).unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(64, 32).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        let png = out.into_inner();
+        let (url, server) = http::tests::serve_responses(vec![(200, png.clone())]);
+        let path = state.paths.skins_dir().join(format!("{}.png", hash(&url)));
+        std::fs::create_dir_all(state.paths.skins_dir()).unwrap();
+        std::fs::write(&path, PNG).unwrap();
+        assert_eq!(texture(&state, &url, Some(32)).await.unwrap(), png);
+        server.join().unwrap();
+        let mut rows: Vec<WardrobeSlot> = serde_json::from_value(json!([
+            {"slot":0,"name":"","slim":false,"cape":url},
+            {"slot":1,"name":"Bad","slim":false,"skin":url},
+        ])).unwrap();
+        load_textures(&state, &mut rows).await;
+        assert!(!rows[0].unavailable);
+        assert_eq!(rows[0].outfit.cape, Some(STANDARD.encode(&png)));
+        assert!(rows[1].unavailable && rows[1].outfit.skin.is_none());
+        assert_eq!(std::fs::read(path).unwrap(), png);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn only_accepts_complete_standard_skins() {

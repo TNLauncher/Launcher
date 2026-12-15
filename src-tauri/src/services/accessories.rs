@@ -277,7 +277,7 @@ impl Item {
             return None;
         }
         let png = STANDARD.decode(&model.texture).ok()?;
-        let texture = super::skins::decode_png(png, 256)?;
+        let texture = super::skins::decode_png(&png, 256)?;
         let parts: &[&str] = match self.slot.as_str() {
             "head" | "face" => &["head"],
             "chest" => &["body", "armL", "armR"],
