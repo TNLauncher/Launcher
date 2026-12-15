@@ -59,6 +59,12 @@ export function AccessoriesPanel({ items, models, current, disabled, change, fil
 }) {
   const worn = accessorySlots.filter(slot => current[slot]);
   const [detail, setDetail] = useState<AccessorySlot>();
+  function remove(slot: AccessorySlot, name: string) {
+    const next = { ...current };
+    delete next[slot];
+    setDetail(undefined);
+    change(next, `Removed ${name}.`);
+  }
   const strip = useRef<HTMLDivElement>(null);
   const closeDetail = () => {
     setDetail(undefined);
@@ -91,11 +97,11 @@ export function AccessoriesPanel({ items, models, current, disabled, change, fil
         {visible.map(item => {
           const selected = current[item.slot]?.id === item.id;
           const model = models.get(item.id);
-          return <TryButton key={item.id} className="sheen" title={item.name} aria-pressed={selected}
-            preview={preview} candidate={selected ? undefined : item.id} disabled={disabled || !model}
+          return <TryButton key={item.id} className="sheen" title={selected ? "Remove " + item.name : item.name} aria-pressed={selected}
+            preview={preview} candidate={selected ? undefined : item.id} disabled={disabled || (!selected && !model)}
             onClick={() => {
+              if (selected) return remove(item.slot, item.name);
               setDetail(undefined);
-              if (selected) return change(current, undefined, item.slot);
               const { next, replaced } = equip(current, item, items);
               change(next, replaced.length ? `${item.name} replaced ${replaced.join(", ")}.` : undefined, item.slot);
             }}>
@@ -120,12 +126,8 @@ export function AccessoriesPanel({ items, models, current, disabled, change, fil
         {item?.colorable && <input type="color" aria-label={label + " color"} title={label + " color"}
           disabled={disabled} value={entry.color ?? "#ffffff"} onChange={e =>
             change({ ...current, [detail]: { ...entry, color: e.target.value } })} />}
-        <Button size="sm" aria-label={"Remove " + label} disabled={disabled} onClick={() => {
-          const next = { ...current };
-          delete next[detail];
-          setDetail(undefined);
-          change(next, `Removed ${label}.`);
-        }}>Remove</Button>
+        <Button size="sm" aria-label={"Remove " + label} disabled={disabled}
+          onClick={() => remove(detail, label ?? entry.id)}>Remove</Button>
       </> : <>
         <h2>Equipped <span className={s.hint}>{worn.length}</span></h2>
         <div ref={strip} className={s.strip} onWheel={scrollStrip}>

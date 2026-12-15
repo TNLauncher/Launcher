@@ -141,6 +141,11 @@
     assert(button("Boots").getAttribute("aria-pressed") === "true", "Switch must allow draft recovery");
     await click("Golden");
     await click("Boots");
+    await click("Boots");
+    assert(!bone("boots") && bone("wings") && button("Boots").getAttribute("aria-pressed") === "false",
+      "Clicking an equipped card must remove only that accessory");
+    await click("Undo");
+    await wait(() => bone("boots"));
     await click("Golden");
     assert(button("Boots").getAttribute("aria-pressed") === "true", "Repeated selection must preserve draft");
     mode = "write-error";
