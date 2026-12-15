@@ -50,6 +50,8 @@ struct Variant {
     game: String,
     loaders: HashMap<Loader, String>,
     accessories: Option<bool>,
+    #[serde(default)]
+    vanilla_agent: bool,
     // Optional when loaders share a universal build for this Minecraft version.
     #[serde(default)]
     flavor: String,
@@ -96,7 +98,11 @@ impl Catalog {
     fn select(&self, inst: &Instance) -> Option<&Variant> {
         self.variants.iter().find(|v| {
             v.game == inst.version
-                && v.loaders.get(&inst.loader).is_some_and(|min| cmp_version(&inst.loader_version, min).is_ge())
+                && if inst.loader == Loader::Vanilla {
+                    v.vanilla_agent
+                } else {
+                    v.loaders.get(&inst.loader).is_some_and(|min| cmp_version(&inst.loader_version, min).is_ge())
+                }
         })
     }
 
@@ -205,6 +211,7 @@ pub(super) async fn prepare(
     state: &AppState,
     inst: &Instance,
     provider: &str,
+    uuid: &str,
     hide_others: bool,
     jvm_args: &mut Vec<String>,
 ) -> Result<String> {
@@ -224,6 +231,7 @@ pub(super) async fn prepare(
     let update = if allowed { latest(&state.http, &catalogs.path, baseline).await } else { None };
     let catalog = update.as_ref().map_or(baseline, |(_, c)| c);
     let variant = catalog.select(inst).filter(|_| allowed);
+    let vanilla = variant.is_some() && inst.loader == Loader::Vanilla;
     let agent = catalog.legacy.as_ref().filter(|a| allowed && variant.is_none() && a.games.contains(&inst.version));
     let existing = if jar.exists() {
         let mut hash = Sha256::new();
@@ -245,7 +253,7 @@ pub(super) async fn prepare(
     };
     let compatible = (existing.as_deref() == Some(SKINS_120_SHA256) && inst.version == "26.4")
         || old.select(inst).into_iter().chain(variant).any(|v| Some(&v.sha256) == existing.as_ref());
-    if existing.is_some() && (!compatible || variant.is_none()) {
+    if existing.is_some() && (!compatible || variant.is_none() || vanilla) {
         // Only remove a previously verified launcher copy when changing accounts, loaders or games.
         fs::remove_file(&jar)?;
     }
@@ -253,14 +261,21 @@ pub(super) async fn prepare(
         let version = &catalog.version;
         let name = format!("tncosmetics-legacy-{version}.jar");
         let path = state.paths.root.join("cache/cosmetics").join(&a.sha256).join(&name);
-        if path.is_symlink() || path.to_str().is_none_or(|s| s.contains('=')) {
-            return Ok("cannot safely pass agent path to Java".into());
-        }
         Some((format!("{RELEASES}/download/v{version}/{name}"), path, &a.sha256))
     } else {
-        variant.map(|v| (v.url(&catalog.version), jar, &v.sha256))
+        variant.map(|v| {
+            let path = if vanilla {
+                state.paths.root.join("cache/cosmetics").join(&v.sha256).join("tncosmetics-vanilla.jar")
+            } else {
+                jar
+            };
+            (v.url(&catalog.version), path, &v.sha256)
+        })
     };
     if let Some((url, path, sha256)) = artifact {
+        if (agent.is_some() || vanilla) && (path.is_symlink() || path.to_str().is_none_or(|s| s.contains('='))) {
+            return Ok("cannot safely pass agent path to Java".into());
+        }
         if hide_others && catalog.supports_accessories(inst) {
             jvm_args.push("-Dtncosmetics.hideOtherAccessories=true".into());
         }
@@ -272,6 +287,12 @@ pub(super) async fn prepare(
         }
         if agent.is_some() {
             jvm_args.push(format!("-Dtncosmetics.game={}", inst.version));
+            // An offline server may assign the local player a different UUID.
+            if uuid.len() == 32 && uuid.bytes().all(|b| b.is_ascii_hexdigit()) {
+                jvm_args.push(format!("-Dtncosmetics.profile={uuid}"));
+            }
+        }
+        if agent.is_some() || vanilla {
             jvm_args.push(format!("-javaagent:{}", path.display()));
         }
     }
@@ -281,6 +302,8 @@ pub(super) async fn prepare(
     }
     Ok(if agent.is_some() {
         format!("legacy agent v{}", catalog.version)
+    } else if vanilla {
+        format!("vanilla agent v{}", catalog.version)
     } else if variant.is_some() {
         format!("active v{}", catalog.version)
     } else {
@@ -365,6 +388,11 @@ mod tests {
         assert!(c.supports_accessories(&inst));
         inst.loader_version = "26.4.0.31-beta".into();
         assert!(!c.supports_accessories(&inst));
+        inst.loader = Loader::Vanilla;
+        assert!(!c.supports_accessories(&inst));
+        c.variants[1].vanilla_agent = true;
+        assert!(c.supports_accessories(&inst));
+        inst.loader = Loader::NeoForge;
         inst.version = "1.21.1".into();
         inst.loader_version = "21.1.234".into();
         assert!(c.supports_accessories(&inst));
@@ -392,7 +420,7 @@ mod tests {
         assert!(!mods.join(FILE).exists());
         let mut args = vec![];
         for provider in ["microsoft", "offline", "elyby"] {
-            assert_eq!(prepare(&state, &inst, provider, true, &mut args).await.unwrap(), "not applicable");
+            assert_eq!(prepare(&state, &inst, provider, "", true, &mut args).await.unwrap(), "not applicable");
         }
         for file in [
             "tnlauncher-skins.jar.disabled",
@@ -402,7 +430,7 @@ mod tests {
         ] {
             fs::write(mods.join(file), "manual").unwrap();
             assert!(!supports_accessories(&state, &inst.id).await.unwrap());
-            prepare(&state, &inst, "tnaccount", true, &mut args).await.unwrap();
+            prepare(&state, &inst, "tnaccount", "", true, &mut args).await.unwrap();
             assert!(args.is_empty());
             assert!(!mods.join(FILE).exists());
             assert_eq!(fs::read(mods.join(file)).unwrap(), b"manual");
@@ -415,7 +443,7 @@ mod tests {
         assert!(!supports_accessories(&state, &inst.id).await.unwrap());
         fs::remove_file(cache).unwrap();
         fs::write(mods.join(FILE), "unknown").unwrap();
-        assert!(prepare(&state, &inst, "offline", false, &mut vec![]).await.is_err());
+        assert!(prepare(&state, &inst, "offline", "", false, &mut vec![]).await.is_err());
         assert_eq!(fs::read(mods.join(FILE)).unwrap(), b"unknown");
         fs::remove_dir_all(&state.paths.root).unwrap();
     }
@@ -429,25 +457,25 @@ mod tests {
         let legacy = format!("{RELEASES}/download/v1.2.0/tnskins-1.2.0%2B26.4.jar");
         http::download_verified(&state.http, &legacy, &jar, SKINS_120_SHA256).await.unwrap();
         let mut args = vec![];
-        let status = prepare(&state, &inst, "tnaccount", true, &mut args).await.unwrap();
+        let status = prepare(&state, &inst, "tnaccount", "", true, &mut args).await.unwrap();
         assert_eq!(args, ["-Dtncosmetics.hideOtherAccessories=true"]);
         assert!(status.starts_with("active v"), "{status}");
         let cache = state.paths.root.join("cache/skin-mods/fixture.json");
         let catalog = serde_json::from_slice::<SignedCatalog>(&fs::read(cache).unwrap()).unwrap().verify().unwrap();
         assert_eq!(http::hex(&Sha256::digest(fs::read(&jar).unwrap())), catalog.select(&inst).unwrap().sha256);
         let modified = jar.metadata().unwrap().modified().unwrap();
-        prepare(&state, &inst, "tnaccount", false, &mut vec![]).await.unwrap();
+        prepare(&state, &inst, "tnaccount", "", false, &mut vec![]).await.unwrap();
         assert_eq!(jar.metadata().unwrap().modified().unwrap(), modified);
         fs::write(&jar, "damaged").unwrap();
-        prepare(&state, &inst, "tnaccount", false, &mut vec![]).await.unwrap();
+        prepare(&state, &inst, "tnaccount", "", false, &mut vec![]).await.unwrap();
         assert_eq!(fs::read(jar.with_extension("jar.unverified")).unwrap(), b"damaged");
         assert_eq!(http::hex(&Sha256::digest(fs::read(&jar).unwrap())), catalog.select(&inst).unwrap().sha256);
         inst.loader = Loader::Vanilla;
-        prepare(&state, &inst, "tnaccount", false, &mut vec![]).await.unwrap();
+        prepare(&state, &inst, "tnaccount", "", false, &mut vec![]).await.unwrap();
         assert!(!jar.exists());
         inst.version = "1.12.2".into();
         let mut args = vec![String::from("-javaagent:authlib.jar")];
-        let status = prepare(&state, &inst, "tnaccount", false, &mut args).await.unwrap();
+        let status = prepare(&state, &inst, "tnaccount", "", false, &mut args).await.unwrap();
         assert!(status.starts_with("legacy agent"), "{status}");
         assert_eq!(args.len(), 3);
         assert_eq!(args[1], "-Dtncosmetics.game=1.12.2");
@@ -465,16 +493,17 @@ mod tests {
             inst.loader = loader;
             inst.version = game.into();
             let mut next = vec![];
-            prepare(&state, &inst, "tnaccount", false, &mut next).await.unwrap();
-            assert_eq!(next, [format!("-Dtncosmetics.game={game}"), args[2].clone()]);
+            let uuid = "0123456789abcdef0123456789abcdef";
+            prepare(&state, &inst, "tnaccount", uuid, false, &mut next).await.unwrap();
+            assert_eq!(next, [format!("-Dtncosmetics.game={game}"), format!("-Dtncosmetics.profile={uuid}"), args[2].clone()]);
             assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
         }
         let mut offline = vec![];
-        prepare(&state, &inst, "offline", false, &mut offline).await.unwrap();
+        prepare(&state, &inst, "offline", "", false, &mut offline).await.unwrap();
         assert!(offline.is_empty());
         inst.version = "1.12.1".into();
         let mut args = vec![];
-        prepare(&state, &inst, "tnaccount", false, &mut args).await.unwrap();
+        prepare(&state, &inst, "tnaccount", "", false, &mut args).await.unwrap();
         assert!(args.is_empty());
         fs::remove_dir_all(&state.paths.root).unwrap();
     }

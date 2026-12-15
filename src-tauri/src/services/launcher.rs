@@ -148,7 +148,7 @@ async fn run(app: &AppHandle, id: &str, world: Option<&str>, on_event: Channel<L
                 return Err(AppError::Unsupported("Opening a world from the launcher needs Minecraft 1.20 or newer".into()));
             }
             cosmetics_status = Some(super::cosmetics::prepare(
-                &state, &inst, &provider, settings.hide_other_accessories, &mut session.jvm_args,
+                &state, &inst, &provider, &session.uuid, settings.hide_other_accessories, &mut session.jvm_args,
             ).await?);
             let cmd = command::build(
                 &v,
