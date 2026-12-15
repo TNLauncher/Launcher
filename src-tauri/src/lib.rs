@@ -88,6 +88,7 @@ pub fn run() {
             commands::instances::create_instance,
             commands::instances::create_runtime_instance,
             commands::instances::runtime_versions,
+            commands::instances::supports_accessories,
             commands::instances::loader_games,
             commands::instances::loader_builds,
             commands::instances::import_modpack,

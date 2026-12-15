@@ -3,7 +3,7 @@ use crate::minecraft::loader;
 use crate::models::{Instance, InstanceSettings, Loader, Screenshot, World};
 use crate::services::modpacks::{self, ImportProgress};
 use crate::plugins::api::RuntimeVersion;
-use crate::services::{content, instances, runtime, screenshots, worlds};
+use crate::services::{content, cosmetics, instances, runtime, screenshots, worlds};
 use crate::state::AppState;
 use tauri::{ipc::{Channel, Response}, AppHandle, Manager, State};
 
@@ -23,6 +23,11 @@ pub async fn create_runtime_instance(state: State<'_, AppState>, name: String, p
 #[tauri::command]
 pub async fn runtime_versions(state: State<'_, AppState>, plugin: String) -> Result<Vec<RuntimeVersion>> {
     runtime::versions(&state, &plugin).await
+}
+
+#[tauri::command]
+pub async fn supports_accessories(state: State<'_, AppState>, id: String) -> Result<bool> {
+    cosmetics::supports_accessories(&state, &id).await
 }
 
 /// Game versions the loader runs; `None` = all of them (vanilla).
