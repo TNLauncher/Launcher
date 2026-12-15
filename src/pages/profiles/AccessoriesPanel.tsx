@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useSelectedInstance } from "@/entities/launcher";
 import { thumbnail, type Accessory } from "@/features/skin-preview";
+import { launcher } from "@/shared/api/launcher";
 import type { Accessories, AccessoryItem, AccessorySlot } from "@/shared/api/models";
 import { Button, Icon, IconButton, Select } from "@/shared/ui";
 import { accessorySlots, equip } from "./accessories";
@@ -26,7 +28,11 @@ export function AccessoriesPanel({ items, models, current, disabled, offline, re
   const instance = useSelectedInstance();
   const [undo, setUndo] = useState<{ before: Accessories; after: Accessories; message: string }>();
   const worn = accessorySlots.filter(slot => current[slot]);
-  const unsupported = instance && (instance.runtime || instance.loader !== "fabric" || instance.version !== "26.4");
+  const support = useQuery({
+    queryKey: ["supportsAccessories", instance?.id, instance?.version, instance?.loader, instance?.loaderVersion],
+    queryFn: () => launcher.supportsAccessories(instance!.id),
+    enabled: !!instance, staleTime: 0, retry: false, networkMode: "always",
+  });
   return <>
     <div className={s.group}>
       {(offline || visible.some(i => models.get(i.id) === null)) && <div className={s.notice} role="status">
@@ -84,9 +90,11 @@ export function AccessoriesPanel({ items, models, current, disabled, offline, re
           }} />
         </div>;
       })}
-      <span className={s.hint}>{unsupported
-        ? `Outfits save normally. Accessories won’t appear in ${instance.name}. Use Fabric 26.4 with TNLauncher Cosmetics.`
-        : "In game, accessories require Fabric 26.4 with TNLauncher Cosmetics."}</span>
+      <span className={s.hint} role="status">{!instance ? "Select an instance to check accessory support."
+        : support.isPending ? "Checking accessory support…"
+        : support.isError ? "Couldn’t check accessory support for this instance."
+        : support.data ? `${instance.name} supports accessories. Rejoin the world after applying changes.`
+        : `You can save outfits, but accessories won’t appear in ${instance.name} with its current setup.`}</span>
     </div>
   </>;
 }

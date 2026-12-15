@@ -19,6 +19,7 @@ export const launcher = {
   removeAccount: (id: string) => call<void>("remove_account", { id }),
   /** null = the account has no skin. */
   accountSkin: (id: string) => call<Skin | null>("account_skin", { id }),
+  supportsAccessories: (id: string) => call<boolean>("supports_accessories", { id }),
   accessoryCatalog: (id: string) => call<AccessoryCatalog>("accessory_catalog", { id }),
   accessoryModel: (id: string, itemId: string) => call<AccessoryModel>("accessory_model", { id, itemId }),
   wardrobe: (id: string) => call<WardrobeSlot[]>("wardrobe", { id }),

@@ -31,14 +31,14 @@ Choose a TNLauncher profile and open **Customization**. You can try textures eve
 
 **Save outfit** stores the preview in one of ten named slots on your account. Click a saved outfit to preview it, then **Apply** to wear it. Reopen the tab or use **Sync wardrobe** to fetch changes from another device. Removing a saved outfit leaves your worn appearance intact. Texture URLs are public to anyone who has the link.
 
-For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories**, choose items and click **Apply**. Rejoin the world to see changes. Each viewer needs Minecraft 26.4 with Fabric 0.20.1 or later and Cosmetics 1.5.0 or later. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
+For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories**, choose items and click **Apply**. Rejoin the world to see changes. Check **Equipped** for accessory support on your selected instance. Each viewer needs a compatible Cosmetics build. You can save outfits even if the selected instance can only show textures. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
 
 With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
 - **Minecraft 1.12.2 through 1.21.11** uses a shared Java agent for the [47 listed releases](https://github.com/TNLauncher/Cosmetics/blob/main/legacy/clients.json), including Vanilla. Launch with the instance JVM argument `-Dtncosmetics.disabled=true` to disable these skin hooks.
 - **Minecraft 26.x** uses a mod on [compatible Fabric, Forge and NeoForge builds](https://github.com/TNLauncher/Cosmetics#compatibility). Disable `mods/tnlauncher-skins.jar` in the Mods tab to opt out. The filename is retained for compatibility with 1.1.0.
 
-The launcher verifies the catalog signature and JAR SHA-256. It checks for catalog updates once per hour per instance. The legacy agent stays in the launcher cache and is attached only for listed versions. Switching accounts or versions retires incompatible managed mods. Existing manual copies and known skin providers are detected by filename. See `launcher.log` for the status.
+The launcher verifies the catalog signature and JAR SHA-256. The accessory panel and game launch check the same catalog, reusing an installed catalog for up to an hour per instance. Opening the panel does not install mods. The legacy agent stays in the launcher cache and is attached only for listed versions. Switching accounts or versions retires incompatible managed mods. Existing manual copies and known skin providers are detected by filename. See `launcher.log` for the status.
 
 
 ---
