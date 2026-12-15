@@ -31,7 +31,9 @@ Choose a TNLauncher profile and open **Customization**. You can try textures eve
 
 **Save outfit** stores the preview in one of ten named slots on your account. Click a saved outfit to preview it, then **Apply** to wear it. Reopen the tab or use **Sync wardrobe** to fetch changes from another device. Removing a saved outfit leaves your worn appearance intact. Texture URLs are public to anyone who has the link.
 
-For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories**, choose items and click **Apply**. Rejoin the world to see changes. Check **Equipped** for accessory support on your selected instance. Each viewer needs a compatible Cosmetics build. You can save outfits even if the selected instance can only show textures. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
+For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories** and choose items. Check compatibility above **Apply**. Each viewer needs a compatible Cosmetics build. You can save outfits even if the selected instance can only show textures. After applying changes, rejoin the world to see them. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
+
+Use **Undo** to restore a replaced item or recover a draft immediately after switching outfits. If the catalog is offline, you can still update textures in a synced slot with the same accessories. Reconnect and use **Retry** to change accessories. If a slot has missing textures, use **Sync wardrobe** to retry loading it.
 
 With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
@@ -109,8 +111,8 @@ modules, assets, and the `ui` and `routes` entry points. Markdown has its own en
 to keep its parser out of the initial bundle. `src/main.tsx` boots App.
 
 `npm run build` checks boundaries and import cycles before compiling. To exercise the
-mocked IPC scenarios, start `npm run dev` and open `/scripts/performance-check.html`
-and `/scripts/context-menu-check.html` on the dev server.
+mocked IPC scenarios, start `npm run dev` and open `/scripts/performance-check.html`,
+`/scripts/context-menu-check.html` and `/scripts/wardrobe-check.html` on the dev server.
 
 ---
 
