@@ -129,6 +129,9 @@
     }
     const stage = document.querySelector('[aria-label="Character preview"]');
     const model = stage.querySelector('[role="slider"]');
+    const bounds = stage.getBoundingClientRect();
+    assert(document.elementFromPoint(bounds.left + 12, bounds.y + bounds.height / 2) === model,
+      "Dragging on the empty preview background must reach the turntable");
     const scroll = deltaY => stage.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY }));
     scroll(-100);
     await wait(() => stage.querySelector("output")?.textContent === "110%");

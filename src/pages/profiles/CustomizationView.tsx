@@ -295,9 +295,7 @@ function Editor({ account, provider }: { account: Account; provider?: PluginEntr
   }
 
   return <View className={s.view}>
-    <section ref={stage} className={p.stage + " " + s.stage} aria-label="Character preview" onWheel={scroll}
-      onClick={e => { if (focus && e.target === e.currentTarget) closeFocus(); }}
-      onDoubleClick={e => { if (e.target === e.currentTarget) setView("skin"); }}>
+    <section ref={stage} className={p.stage + " " + s.stage} aria-label="Character preview" onWheel={scroll}>
       {!inspected && <div className={s.identity}><strong>{account.name}</strong>
         <span role="status" title={status}>{sourceUnavailable || catalog.incomplete ? "Partial preview" : status}</span>
       </div>}

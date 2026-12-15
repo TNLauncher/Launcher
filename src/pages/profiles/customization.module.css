@@ -28,6 +28,12 @@
 .identity strong { color: var(--fg); font-size: 16px; font-weight: 500; }
 .turntable { position: relative; display: grid; justify-items: center; margin-bottom: 60px; }
 .turntable > :first-child { z-index: 1; }
+/* The stage clips this drag target behind the model without changing its 3D perspective. */
+.turntable > :first-child::before {
+  content: ""; position: absolute; inset: -50vh -50vw; z-index: -1;
+}
+.identity, .camera { pointer-events: none; }
+.controls button, .focusBar { pointer-events: auto; }
 .camera {
   display: grid; justify-items: center; gap: var(--space-sibling); position: absolute; bottom: var(--space-group);
   grid-template-columns: minmax(0, 1fr); max-width: 100%; padding: 0 var(--space-sibling);
