@@ -19,6 +19,7 @@
   }));
   const texture = document.createElement("canvas").toDataURL().split(",")[1];
   const writes = [];
+  let modelRequests = 0;
   let mode = "error";
   mockIPC((command, args) => {
     switch (command) {
@@ -37,6 +38,7 @@
         if (mode === "error") throw Error("Catalog unavailable");
         return { items, offline: mode === "offline" };
       case "accessory_model": {
+        modelRequests++;
         const name = args.itemId;
         if (mode === "missing" && name === "wings") throw Error("Missing model");
         return { texture, clips: {}, bones: [{ name, attachTo: name === "crown" ? "head" : "body",
@@ -90,13 +92,45 @@
     const category = name => filters().find(el => el.textContent.endsWith(name)).click();
     category("Back");
     await wait(() => !button("Boots") && !button("Pack")?.disabled);
+    const bone = name => document.querySelector('[data-bone="' + name + '"]');
+    const before = modelRequests;
+    const wardrobe = document.querySelector('[aria-label="Wardrobe"]');
+    assert(wardrobe.querySelectorAll('[aria-label^="Save to slot"]').length === 1, "Only show the first free slot");
+    button("Pack").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await wait(() => bone("pack"));
+    assert(!bone("wings") && document.body.innerText.includes("Replaces wings"), "Hover must preview conflicts");
+    assert(button("Apply").disabled && button("Revert").disabled && !button("Undo"), "Hover must not edit the draft");
+    button("Pack").dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    await wait(() => bone("wings"));
+    assert(!bone("pack") && modelRequests === before, "Leaving must restore without refetching");
     await click("Pack");
+    button("Golden").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await wait(() => bone("crown"));
+    assert(button("Pack").getAttribute("aria-pressed") === "true" && !bone("pack"), "Outfit hover must keep the selection");
+    button("Golden").dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    await wait(() => bone("pack"));
     const undo = await wait(() => button("Undo"));
+    const compare = document.querySelector('[title="Hold to see what you’re wearing"]');
+    compare.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    await wait(() => bone("wings"));
+    compare.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    await wait(() => bone("pack"));
+    assert(!bone("wings") && writes.length === 1 && button("Undo"), "Compare must preserve the draft and undo");
     for (const el of [undo, document.querySelector("#outfit-status")]) {
       const rect = el.getBoundingClientRect();
       assert(document.elementFromPoint(rect.x + 5, rect.y + 5)?.closest("button, #outfit-status") === el,
         "Undo and compatibility must be visible without scrolling");
     }
+    await click("Edit Pack");
+    await click("Back to equipped items");
+    await wait(() => document.activeElement === button("Edit Pack"));
+    await click("Edit Pack");
+    await click("Remove Pack");
+    await wait(() => !bone("pack"));
+    await click("Undo");
+    await wait(() => bone("pack"));
+    await click("Revert");
+    await click("Pack");
     await click("Appearance");
     await click("Accessories");
     await click("Undo");
