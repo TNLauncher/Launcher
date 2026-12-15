@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { texture, type Accessory, type Pose } from "./accessory";
 import { cx } from "@/shared/lib/cx";
 import type { AccessoryItem, Skin } from "@/shared/api/models";
-import { useSheet } from "@/entities/skin";
+import { supersample, useSheet } from "@/entities/skin";
 import s from "./skin.module.css";
 
 type V2 = [number, number];
@@ -108,10 +108,7 @@ function Joint({ item, bone, pose, px, still }: { item: Accessory; bone: Bone; p
 function Attachment({ item, bone, pose, px, still, dim, hover }: {
   dim: boolean; hover: boolean; item: Equipped; bone: Bone; pose: Pose; px: number; still: boolean;
 }) {
-  const src = useMemo(() => {
-    const sheet = texture(item);
-    return sheet instanceof HTMLCanvasElement ? sheet.toDataURL() : sheet.src;
-  }, [item.image, item.color]);
+  const src = useMemo(() => supersample(texture(item), 8).toDataURL(), [item.image, item.color]);
   return <div data-accessory={item.id} data-slot={item.slot}
     className={cx(s.joint, s.attachment, dim && s.dim, hover && s.hover)} style={{
       "--skin": `url("${src}")`, "--sheet": `${item.image.width * px}px`,

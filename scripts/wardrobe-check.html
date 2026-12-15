@@ -17,7 +17,11 @@
   const items = ["head", "back", "feet", "face", "hands", "chest", "wings", "pets"].map((slot, i) => ({
     id: ["crown", "pack", "boots"][i] ?? slot, slot, name: ["Crown", "Pack", "Boots"][i] ?? (slot === "pets" ? "Water rune" : slot), conflicts: [],
   }));
-  const texture = document.createElement("canvas").toDataURL().split(",")[1];
+  const atlas = document.createElement("canvas");
+  atlas.width = 4;
+  atlas.height = 2;
+  atlas.getContext("2d").fillRect(1, 1, 1, 1);
+  const texture = atlas.toDataURL().split(",")[1];
   const writes = [];
   let modelRequests = 0;
   let mode = "error";
@@ -77,7 +81,15 @@
     await click("Golden");
     mode = "missing";
     await click("Sync wardrobe");
-    await wait(() => document.querySelector('[data-bone="crown"]'));
+    const crown = await wait(() => document.querySelector('[data-bone="crown"]'));
+    const sheet = new Image();
+    sheet.src = getComputedStyle(crown.firstChild.firstChild).backgroundImage.slice(5, -2);
+    await sheet.decode();
+    assert(sheet.width > atlas.width && sheet.width === 2 * sheet.height, "3D accessory atlas must be enlarged proportionally");
+    const probe = document.createElement("canvas").getContext("2d");
+    probe.drawImage(sheet, 0, 0);
+    const pixels = probe.getImageData(0, 0, sheet.width, sheet.height).data;
+    assert(pixels.every((v, i) => i % 4 !== 3 || v === 0 || v === 255), "3D accessory texels must not blend");
     await click("Save outfit");
     await click("Replace");
     await wait(() => writes.length);
