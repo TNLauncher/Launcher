@@ -381,7 +381,7 @@ export interface AccountSession {
   javaAgent?: { url: string; filename: string; options?: string; sha256?: string };
 }
 
-export type AccessorySlot = "head" | "face" | "neck" | "chest" | "back" | "wings" | "hands" | "waist" | "legs" | "feet" | "tail" | "shoulders";
+export type AccessorySlot = "head" | "face" | "neck" | "chest" | "back" | "wings" | "hands" | "waist" | "legs" | "feet" | "tail" | "shoulders" | "pets";
 export type Accessories = Partial<Record<AccessorySlot, { id: string; color?: string }>>;
 
 export interface Outfit {

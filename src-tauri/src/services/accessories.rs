@@ -19,8 +19,8 @@ use std::time::Duration;
 
 const MAX_INDEX: usize = 1024 * 1024;
 const MAX_MODEL: usize = 256 * 1024;
-const SLOTS: [&str; 12] =
-    ["head", "face", "neck", "chest", "back", "wings", "hands", "waist", "legs", "feet", "tail", "shoulders"];
+const SLOTS: [&str; 13] =
+    ["head", "face", "neck", "chest", "back", "wings", "hands", "waist", "legs", "feet", "tail", "shoulders", "pets"];
 
 fn invalid() -> AppError {
     AppError::Invalid("Invalid accessory data".into())

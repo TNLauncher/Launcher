@@ -46,7 +46,7 @@ const title = (slot: string) => slot[0].toUpperCase() + slot.slice(1);
 const icons: Record<AccessorySlot | "all", string> = {
   all: "grid_view", head: "crown", face: "eyeglasses", neck: "diamond", chest: "apparel", back: "backpack",
   wings: "flight", hands: "pan_tool", waist: "straighten", legs: "accessibility", feet: "footprint",
-  tail: "gesture", shoulders: "fitness_center",
+  tail: "gesture", shoulders: "fitness_center", pets: "pets",
 };
 const hiddenBy: Partial<Record<AccessorySlot, string>> = {
   head: "helmet", chest: "chestplate", feet: "boots", legs: "leggings", back: "elytra", wings: "elytra",

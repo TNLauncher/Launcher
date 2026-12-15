@@ -1,7 +1,7 @@
 import type { Accessories, AccessoryItem, AccessorySlot, Outfit, WardrobeSlot } from "@/shared/api/models";
 
 export const accessorySlots: AccessorySlot[] = [
-  "head", "face", "neck", "chest", "back", "wings", "hands", "waist", "legs", "feet", "tail", "shoulders",
+  "head", "face", "neck", "chest", "back", "wings", "hands", "waist", "legs", "feet", "tail", "shoulders", "pets",
 ];
 
 export function sameAccessories(a: Accessories = {}, b: Accessories = {}) {

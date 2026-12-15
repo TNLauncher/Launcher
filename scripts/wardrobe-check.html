@@ -14,8 +14,8 @@
     { ...base, slot: 1, name: "Golden", accessories: { head: { id: "crown" } } },
     { ...base, slot: 2, name: "Broken", unavailable: true },
   ];
-  const items = ["head", "back", "feet", "face", "hands", "chest", "wings"].map((slot, i) => ({
-    id: ["crown", "pack", "boots"][i] ?? slot, slot, name: ["Crown", "Pack", "Boots"][i] ?? slot, conflicts: [],
+  const items = ["head", "back", "feet", "face", "hands", "chest", "wings", "pets"].map((slot, i) => ({
+    id: ["crown", "pack", "boots"][i] ?? slot, slot, name: ["Crown", "Pack", "Boots"][i] ?? (slot === "pets" ? "Water rune" : slot), conflicts: [],
   }));
   const texture = document.createElement("canvas").toDataURL().split(",")[1];
   const writes = [];
@@ -90,6 +90,12 @@
     const filters = () => [...document.querySelectorAll('[aria-label="Accessory slot"] button')];
     assert(filters().length === items.length + 1, "Empty categories should be hidden");
     const category = name => filters().find(el => el.textContent.endsWith(name)).click();
+    category("Pets");
+    await click("Water rune");
+    await wait(() => document.querySelector('[data-bone="pets"]'));
+    assert(document.querySelector('[data-bone="wings"]'), "A pet can fly beside wings");
+    await click("Revert");
+    await wait(() => !document.querySelector('[data-bone="pets"]'));
     category("Back");
     await wait(() => !button("Boots") && !button("Pack")?.disabled);
     const bone = name => document.querySelector('[data-bone="' + name + '"]');
