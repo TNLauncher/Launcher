@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TNLauncher wardrobe regressions</title>
+<div id="root"></div>
+<output id="result">Running</output>
+<script type="module">
+  import { mockIPC, mockWindows } from "/node_modules/@tauri-apps/api/mocks.js";
+
+  const account = { id: "player", name: "Player", provider: "tnaccount", selected: true };
+  const instance = { id: "game", name: "Vanilla", version: "26.4", loader: "vanilla", settings: {} };
+  const base = { name: "", skin: null, cape: null, elytra: null, slim: false };
+  const rows = [
+    { ...base, slot: 0, accessories: { wings: { id: "wings" } } },
+    { ...base, slot: 1, name: "Golden", accessories: { head: { id: "crown" } } },
+    { ...base, slot: 2, name: "Broken", unavailable: true },
+  ];
+  const items = ["head", "back", "feet", "face", "hands", "chest", "wings"].map((slot, i) => ({
+    id: ["crown", "pack", "boots"][i] ?? slot, slot, name: ["Crown", "Pack", "Boots"][i] ?? slot, conflicts: [],
+  }));
+  const texture = document.createElement("canvas").toDataURL().split(",")[1];
+  const writes = [];
+  let mode = "error";
+  mockIPC((command, args) => {
+    switch (command) {
+      case "get_state": return { account, settings: { ramMb: 4096 }, instances: [instance], running: [], modCounts: {} };
+      case "list_accounts": return [account];
+      case "list_plugins": return [{ id: "tnaccount", name: "TN", enabled: true, permissions: {}, pages: [],
+        widgets: [], instanceTabs: [], account: { fields: [], wardrobe: true, accessories: true } }];
+      case "account_skin": return null;
+      case "wardrobe": return structuredClone(rows);
+      case "set_outfit":
+        if (mode === "write-error") throw Error("Write failed");
+        writes.push(args);
+        return;
+      case "supports_accessories": return false;
+      case "accessory_catalog":
+        if (mode === "error") throw Error("Catalog unavailable");
+        return { items, offline: mode === "offline" };
+      case "accessory_model": {
+        const name = args.itemId;
+        if (mode === "missing" && name === "wings") throw Error("Missing model");
+        return { texture, clips: {}, bones: [{ name, attachTo: name === "crown" ? "head" : "body",
+          pivot: [0, 0, 0], cubes: [{ from: [0, 0, 0], size: [1, 1, 1], uv: [0, 0] }] }] };
+      }
+      default: return [];
+    }
+  }, { shouldMockEvents: true });
+  mockWindows("main");
+  window.__TAURI_INTERNALS__.convertFileSrc = () => "about:blank";
+  const result = document.querySelector("#result");
+  const button = name => [...document.querySelectorAll("button")].find(el =>
+    el.getAttribute("aria-label") === name || el.textContent.trim() === name || el.querySelector("span")?.textContent === name);
+  const assert = (ok, message) => { if (!ok) throw Error(message); };
+  async function wait(find) {
+    for (let i = 0; i < 160; i++) {
+      const match = find();
+      if (match) return match;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw Error("Timed out waiting for " + find);
+  }
+  async function click(name) {
+    const el = await wait(() => !button(name)?.disabled && button(name));
+    el.click();
+    await new Promise(requestAnimationFrame);
+  }
+  try {
+    await import("/src/main.tsx");
+    const { useUi } = await import("/src/shared/routes/index.ts");
+    await wait(() => document.querySelector("nav"));
+    useUi.getState().navigate("customization");
+    await click("Accessories");
+    await wait(() => button("Retry"));
+    assert(button("Slot 2 unavailable").disabled, "Incomplete slots must be protected");
+    await click("Golden");
+    mode = "missing";
+    await click("Sync wardrobe");
+    await wait(() => document.querySelector('[data-bone="crown"]'));
+    await click("Save outfit");
+    await click("Replace");
+    await wait(() => writes.length);
+    assert(writes[0].slot === 1 && !("accessories" in writes[0].outfit), "Replace must preserve the crown");
+    await click("Revert");
+    await wait(() => document.body.innerText.includes("Some models"));
+    mode = "online";
+    await click("Retry");
+    await wait(() => document.querySelector('[data-bone="wings"]'));
+    await click("Accessory slot");
+    const options = [...document.querySelectorAll('[role="option"]')];
+    assert(options.length === items.length + 1, "Empty categories should be hidden");
+    options.find(el => el.innerText.includes("Back")).click();
+    await wait(() => !button("Boots"));
+    await click("Pack");
+    const undo = await wait(() => button("Undo"));
+    for (const el of [undo, document.querySelector("#outfit-status")]) {
+      const rect = el.getBoundingClientRect();
+      assert(document.elementFromPoint(rect.x + 5, rect.y + 5)?.closest("button, #outfit-status") === el,
+        "Undo and compatibility must be visible without scrolling");
+    }
+    await click("Appearance");
+    await click("Accessories");
+    await click("Undo");
+    await click("Accessory slot");
+    document.querySelector('[role="option"]').click();
+    await click("Boots");
+    await click("Golden");
+    await click("Undo");
+    assert(button("Boots").getAttribute("aria-pressed") === "true", "Switch must allow draft recovery");
+    await click("Golden");
+    await click("Boots");
+    await click("Golden");
+    assert(button("Boots").getAttribute("aria-pressed") === "true", "Repeated selection must preserve draft");
+    mode = "write-error";
+    await click("Apply");
+    await wait(() => document.querySelector('[role="alert"]'));
+    assert(button("Boots").getAttribute("aria-pressed") === "true", "Write failure must keep the draft");
+    mode = "online";
+    await click("Apply");
+    await wait(() => writes.length === 2);
+    assert(writes[1].slot === 0 && writes[1].outfit.accessories.feet.id === "boots", "Retry must apply the draft");
+    await wait(() => button("Revert").disabled);
+    mode = "offline";
+    await click("Sync wardrobe");
+    await wait(() => document.body.innerText.includes("Offline catalog"));
+    await click("Save to slot 3");
+    await wait(() => button("Save"));
+    assert(button("Save").disabled && writes.length === 2, "Offline copy must not silently discard wings");
+    result.textContent = "PASS";
+  } catch (error) {
+    result.textContent = "FAIL " + error;
+    throw error;
+  }
+</script>

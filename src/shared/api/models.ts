@@ -179,7 +179,7 @@ export interface Outfit {
   accessories?: Accessories;
 }
 
-export type WardrobeSlot = Outfit & { slot: number };
+export type WardrobeSlot = Outfit & { slot: number; unavailable?: boolean };
 
 /** A skin; `slim` = Alex model (3px arms). */
 export interface Skin {
