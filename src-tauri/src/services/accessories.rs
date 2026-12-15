@@ -541,10 +541,10 @@ mod tests {
         let bytes = fs::read(dir.join("catalog.json")).unwrap();
         assert!(Catalog::verify(&bytes, PUBLIC_KEY).is_none());
         let catalog = Catalog::verify(&bytes, key).unwrap();
-        for id in ["gold-crown", "sneakers", "angel-wings"] {
-            let item = catalog.items.iter().find(|i| i.id == id).unwrap();
-            let bytes = fs::read(dir.join(format!("{id}.json"))).unwrap();
-            assert!(item.decode(&bytes).is_some(), "{id}");
+        assert!(!catalog.items.is_empty());
+        for item in &catalog.items {
+            let bytes = fs::read(dir.join(format!("{}.json", item.id))).unwrap();
+            assert!(item.decode(&bytes).is_some(), "{}", item.id);
         }
     }
 }

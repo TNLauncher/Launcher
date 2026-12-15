@@ -31,6 +31,8 @@ Choose a TNLauncher profile and open **Customization**. You can try textures eve
 
 **Save outfit** stores the preview in one of ten named slots on your account. Click a saved outfit to preview it, then **Apply** to wear it. Reopen the tab or use **Sync wardrobe** to fetch changes from another device. Removing a saved outfit leaves your worn appearance intact. Texture URLs are public to anyone who has the link.
 
+For 3D accessories, update the TNLauncher account plugin to 1.2.0 or later. Open **Customization → Accessories**, choose items and click **Apply**. Rejoin the world to see changes. Each viewer needs Minecraft 26.4 with Fabric 0.20.1 or later and Cosmetics 1.5.0 or later. Equipped boots hide cosmetic shoes, and elytra hide back items and wings.
+
 With a TNLauncher account, starting a compatible Java instance selects [TNLauncher Cosmetics](https://github.com/TNLauncher/Cosmetics) automatically. Each viewer needs Cosmetics. Profile names are looked up with TNLauncher to prefer signed skins over the server fallback. A matching name is no proof of identity.
 
 - **Minecraft 1.12.2 through 1.21.11** uses a shared Java agent for the [47 listed releases](https://github.com/TNLauncher/Cosmetics/blob/main/legacy/clients.json), including Vanilla. Launch with the instance JVM argument `-Dtncosmetics.disabled=true` to disable these skin hooks.
